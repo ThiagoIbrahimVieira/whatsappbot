@@ -2,6 +2,7 @@ import path from 'node:path';
 import { logger } from '../utils/logger.js';
 import { atomicWriteFileSync, safeReadJsonSync } from '../utils/atomic-write.js';
 import { maskPhoneNumber } from '../storage/library-manager.js';
+import { isPlaceholderContactName } from './access-control.js';
 export function formatHandle(name) {
     if (!name || name === 'Amigo' || name === 'Desconhecido') {
         return '@amigo';
@@ -228,6 +229,17 @@ export class StatisticsManager {
             rank,
             ...level,
         };
+    }
+    findUserNameByPhone(phone) {
+        const cleanPhone = (phone || '').replace(/\D/g, '');
+        if (!cleanPhone)
+            return undefined;
+        for (const rec of this.records) {
+            if (rec.userPhone === cleanPhone && !isPlaceholderContactName(rec.userName)) {
+                return rec.userName.trim();
+            }
+        }
+        return undefined;
     }
     clear() {
         this.records = [];

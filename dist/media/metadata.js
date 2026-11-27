@@ -2,15 +2,16 @@ import webpmux from 'node-webpmux';
 import { CONSTANTS } from '../config/constants.js';
 import { config } from '../config/config.js';
 import { logger } from '../utils/logger.js';
+import { isPlaceholderContactName } from '../control/access-control.js';
 /**
  * Monta os metadados EXIF finais (Feita por + Criado por) respeitando
- * o nome configurado para o número e os créditos configurados do bot.
+ * o nome real da pessoa e os créditos configurados do bot.
  */
 export function buildStickerExifMetadata(params) {
     const basePackName = (params.configuredPackName || '').trim() || CONSTANTS.STICKER_PACK_NAME;
     const baseAuthorName = (params.configuredAuthorName || '').trim() || CONSTANTS.STICKER_PACK_AUTHOR;
     const cleanCreator = (params.creatorName || '').trim();
-    if (params.replyWithAuthor && cleanCreator) {
+    if (params.replyWithAuthor && cleanCreator && !isPlaceholderContactName(cleanCreator)) {
         const botCredits = [basePackName, baseAuthorName].filter(Boolean).join('\n');
         return {
             packName: `Feita por: ${cleanCreator}`,

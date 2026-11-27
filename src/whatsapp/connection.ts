@@ -13,6 +13,7 @@ import { config } from '../config/config.js';
 import { generateQrArtifacts, getQrSvg } from './qr-generator.js';
 import { messageContentStore } from '../utils/cache.js';
 import { installSoundStickerProtoHooks } from './sound-sticker.js';
+import { accessControl } from '../control/access-control.js';
 
 export interface WhatsAppConnectionState {
   socket: WASocket | null;
@@ -262,6 +263,21 @@ export class WhatsAppConnection {
             });
           }, delay);
         }
+      }
+    });
+
+    // Sincroniza nomes reais dos contatos (agenda do WhatsApp e nomes de perfil) para substituir placeholders tipo "VIP 2149"
+    this.sock.ev.on('contacts.upsert', (contacts) => {
+      accessControl.ingestWhatsAppContacts(contacts as any);
+    });
+
+    this.sock.ev.on('contacts.update', (updates) => {
+      accessControl.ingestWhatsAppContacts(updates as any);
+    });
+
+    this.sock.ev.on('messaging-history.set', (history) => {
+      if (Array.isArray(history?.contacts) && history.contacts.length > 0) {
+        accessControl.ingestWhatsAppContacts(history.contacts as any);
       }
     });
 

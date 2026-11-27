@@ -10,7 +10,8 @@ export declare class MessageRouter {
      */
     private handleInteractiveReply;
     /**
-     * Resolve o nome configurado da pessoa pelo número/JID (Acesso/Whitelist) ou fallback pushName.
+     * Resolve o nome real da pessoa (Agenda WhatsApp / Whitelist / pushName),
+     * ignorando e atualizando marcadores genéricos tipo "VIP 2149", "Contato 1234" ou números crus.
      */
     private resolveCreatorDisplayName;
     /**

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import sharp from 'sharp';
 import webpmux from 'node-webpmux';
 import { addExifToWebp, buildStickerExifMetadata, createStickerExif } from '../../src/media/metadata.js';
-import { accessControl } from '../../src/control/access-control.js';
+import { accessControl, isPlaceholderContactName } from '../../src/control/access-control.js';
 import { CONSTANTS } from '../../src/config/constants.js';
 
 describe('WebP Metadata & EXIF Container (node-webpmux)', () => {
@@ -194,6 +194,35 @@ describe('WebP Metadata & EXIF Container (node-webpmux)', () => {
     try {
       expect(accessControl.findContactName(`${phone}@s.whatsapp.net`)).toBe('Sonhador');
       expect(accessControl.findContactName('11977771234')).toBe('Sonhador');
+    } finally {
+      accessControl.removeContact(added.id);
+    }
+  });
+
+  it('deve ignorar nomes placeholder como "VIP 2149" ou números puros e aprender o nome real automaticamente', () => {
+    expect(isPlaceholderContactName('VIP 2149')).toBe(true);
+    expect(isPlaceholderContactName('Contato 2149')).toBe(true);
+    expect(isPlaceholderContactName('5511999992149')).toBe(true);
+    expect(isPlaceholderContactName('Livv')).toBe(false);
+
+    const exifPlaceholder = buildStickerExifMetadata({
+      creatorName: 'VIP 2149',
+      replyWithAuthor: true,
+      configuredPackName: 'MeuBot',
+      configuredAuthorName: '@meubot',
+    });
+    expect(exifPlaceholder.packName).toBe('MeuBot');
+
+    const phone = '5511988882149';
+    const added = accessControl.addContact('VIP 2149', phone);
+    try {
+      // Placeholder nunca deve vazar como nome real
+      expect(accessControl.findContactName(phone)).toBeUndefined();
+
+      // Ao aprender pushName/nome da agenda, atualiza automaticamente na whitelist
+      const updated = accessControl.learnContactNameIfPlaceholder([`${phone}@s.whatsapp.net`], 'Ana Paula');
+      expect(updated).toBe(true);
+      expect(accessControl.findContactName(phone)).toBe('Ana Paula');
     } finally {
       accessControl.removeContact(added.id);
     }

@@ -20,7 +20,7 @@ import type { Job } from '../queue/job-types.js';
 import type { ProcessingOptions } from '../types/media.js';
 import { AppError } from '../utils/errors.js';
 import { botState } from '../control/bot-state.js';
-import { accessControl } from '../control/access-control.js';
+import { accessControl, isPlaceholderContactName } from '../control/access-control.js';
 import { activityStore } from '../control/activity-store.js';
 import { sessionManager, type MediaSession } from '../control/session-manager.js';
 import { receiptManager } from '../control/receipt-manager.js';
@@ -322,7 +322,15 @@ export class MessageRouter {
     console.log(`💬 Chat ${chatId} | Tipo: ${detected.type} | Texto: "${commandText}"`);
 
     const senderPhone = (extracted.senderJid || chatId || '').split(':')[0].split('@')[0];
-    const senderName = rawMessage.pushName || 'Desconhecido';
+    const rawPushName = !key.fromMe ? rawMessage.pushName : undefined;
+    if (rawPushName && !isPlaceholderContactName(rawPushName)) {
+      accessControl.learnContactNameIfPlaceholder([chatId, extracted.senderJid, senderPhone], rawPushName);
+    }
+    const senderName =
+      accessControl.findContactName(chatId, extracted.senderJid) ||
+      accessControl.findWhatsAppDirectoryName(chatId, extracted.senderJid) ||
+      (!isPlaceholderContactName(rawMessage.pushName) ? rawMessage.pushName : undefined) ||
+      'Desconhecido';
 
     // =========================================================================
     // REGRA 6.0: CRIAÇÃO INTUITIVA DE PACK POR NOME DIRETO (SEM /PACK)
@@ -1132,7 +1140,8 @@ export class MessageRouter {
   }
 
   /**
-   * Resolve o nome configurado da pessoa pelo número/JID (Acesso/Whitelist) ou fallback pushName.
+   * Resolve o nome real da pessoa (Agenda WhatsApp / Whitelist / pushName),
+   * ignorando e atualizando marcadores genéricos tipo "VIP 2149", "Contato 1234" ou números crus.
    */
   private async resolveCreatorDisplayName(
     sock: WASocket,
@@ -1141,31 +1150,55 @@ export class MessageRouter {
     pushName?: string,
     fallbackOwnerName?: string
   ): Promise<string | undefined> {
-    let resolvedName = accessControl.findContactName(sourceMessage.chatId, sourceMessage.senderJid);
-    if (!resolvedName && senderPhone) {
-      resolvedName = accessControl.findContactName(senderPhone);
-    }
-
-    // Caso o chat esteja identificado por @lid, resolve para o número real (PN) para encontrar o contato configurado
-    if (!resolvedName && (sourceMessage.chatId?.endsWith('@lid') || sourceMessage.senderJid?.endsWith('@lid'))) {
+    let mappedPn: string | undefined;
+    if (sourceMessage.chatId?.endsWith('@lid') || sourceMessage.senderJid?.endsWith('@lid')) {
       const lidJid = sourceMessage.senderJid?.endsWith('@lid') ? sourceMessage.senderJid : sourceMessage.chatId;
       try {
-        const mappedPn = await (sock as any).signalRepository?.lidMapping?.getPNForLID?.(lidJid);
-        if (mappedPn) {
-          resolvedName = accessControl.findContactName(mappedPn);
-        }
+        mappedPn = await (sock as any).signalRepository?.lidMapping?.getPNForLID?.(lidJid);
       } catch {}
     }
 
-    if (resolvedName) return resolvedName;
-
     const cleanPush = (pushName || '').trim();
-    if (cleanPush && cleanPush !== 'Desconhecido' && cleanPush !== 'Usuário') {
-      return cleanPush;
+    const realPushName = !isPlaceholderContactName(cleanPush) ? cleanPush : undefined;
+
+    if (!sourceMessage.fromMe && realPushName) {
+      accessControl.learnContactNameIfPlaceholder(
+        [sourceMessage.chatId, sourceMessage.senderJid, senderPhone, mappedPn],
+        realPushName
+      );
     }
 
-    if (sourceMessage.fromMe && fallbackOwnerName?.trim()) {
-      return fallbackOwnerName.trim();
+    const whitelistRealName =
+      accessControl.findContactName(sourceMessage.chatId, sourceMessage.senderJid) ||
+      (senderPhone ? accessControl.findContactName(senderPhone) : undefined) ||
+      (mappedPn ? accessControl.findContactName(mappedPn) : undefined);
+
+    if (whitelistRealName) return whitelistRealName;
+
+    const waDirectoryName =
+      accessControl.findWhatsAppDirectoryName(sourceMessage.chatId, sourceMessage.senderJid) ||
+      (senderPhone ? accessControl.findWhatsAppDirectoryName(senderPhone) : undefined) ||
+      (mappedPn ? accessControl.findWhatsAppDirectoryName(mappedPn) : undefined);
+
+    if (waDirectoryName) return waDirectoryName;
+
+    if (realPushName) return realPushName;
+
+    if (sourceMessage.fromMe) {
+      const ownWaName = (sock as any)?.user?.name;
+      if (ownWaName && !isPlaceholderContactName(ownWaName)) {
+        return ownWaName.trim();
+      }
+      if (fallbackOwnerName && !isPlaceholderContactName(fallbackOwnerName)) {
+        return fallbackOwnerName.trim();
+      }
+    }
+
+    const statsHistoryName = statisticsManager.findUserNameByPhone(
+      mappedPn ? mappedPn.split(':')[0].split('@')[0] : senderPhone
+    );
+    if (statsHistoryName && !isPlaceholderContactName(statsHistoryName)) {
+      return statsHistoryName;
     }
 
     return undefined;
@@ -1205,6 +1238,7 @@ export class MessageRouter {
       (sourceMessage.rawMessage as any)?.pushName,
       currentSettings.packName
     );
+    const effectiveSenderName = creatorName || (!isPlaceholderContactName(senderName) ? senderName : 'Desconhecido');
     const resolvedExif = buildStickerExifMetadata({
       creatorName,
       replyWithAuthor: currentSettings.replyWithAuthor,
@@ -1348,7 +1382,7 @@ export class MessageRouter {
 
           statisticsManager.recordSuccess(
             senderPhone,
-            senderName,
+            effectiveSenderName,
             mediaTarget.mediaType as any,
             result.processingTimeMs
           );
@@ -1372,7 +1406,7 @@ export class MessageRouter {
           });
 
           activityStore.addActivity({
-            senderName,
+            senderName: effectiveSenderName,
             senderPhone,
             mediaType: mediaTarget.mediaType as any,
             status: 'Processed',

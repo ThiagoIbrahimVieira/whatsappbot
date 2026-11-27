@@ -62,6 +62,7 @@ export declare class StatisticsManager {
     getAnalytics(period?: StatPeriod): AnalyticsSummary;
     getRanking(period?: StatPeriod, limit?: number): UserRankEntry[];
     getUserStats(userPhone: string): UserProfileStats;
+    findUserNameByPhone(phone: string): string | undefined;
     clear(): void;
 }
 export declare const statisticsManager: StatisticsManager;
