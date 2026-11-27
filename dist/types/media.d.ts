@@ -29,6 +29,10 @@ export interface ProcessingOptions {
     outline?: boolean | string;
     shadow?: boolean | 'soft' | 'hard';
     preset?: string;
+    withSound?: boolean;
+    customAudioPath?: string;
+    customAudioMessage?: any;
+    explicitSoundRequest?: boolean;
 }
 export interface ProcessingResult {
     outputPath: string;
@@ -39,4 +43,8 @@ export interface ProcessingResult {
     height: number;
     sizeBytes: number;
     processingTimeMs: number;
+    audioBuffer?: Buffer;
+    audioDurationMs?: number;
+    hasSound?: boolean;
+    soundFallbackReason?: string;
 }

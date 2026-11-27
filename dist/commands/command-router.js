@@ -18,6 +18,7 @@ import { handleRanking } from './handlers/ranking.js';
 import { handleProfile } from './handlers/profile.js';
 import { handleVip } from './handlers/vip.js';
 import { handleApprove } from './handlers/approve.js';
+import { handleSound, handleExtractAudio } from './handlers/sound.js';
 import { logger } from '../utils/logger.js';
 const commandHandlers = {
     ping: handlePing,
@@ -29,6 +30,16 @@ const commandHandlers = {
     static: handleStatic,
     video: handleVideo,
     gif: handleGif,
+    som: handleSound,
+    fs: handleSound,
+    figsom: handleSound,
+    sound: handleSound,
+    extrairsom: handleExtractAudio,
+    toaudio: handleExtractAudio,
+    tomp3: handleExtractAudio,
+    audio: handleExtractAudio,
+    voz: handleExtractAudio,
+    ptt: handleExtractAudio,
     meme: handleMeme,
     outline: handleOutline,
     shadow: handleShadow,

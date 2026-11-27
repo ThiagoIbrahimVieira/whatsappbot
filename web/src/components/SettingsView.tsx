@@ -164,6 +164,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   desc: 'Converte clipes de vídeo em stickers animados usando FFmpeg libwebp (máx. 10s).',
                 },
                 {
+                  key: 'autoSound' as const,
+                  title: 'Figurinhas com Som (Audio Stickers)',
+                  desc: 'Extrai e acopla o áudio Ogg/Opus nativamente nos stickers de vídeo (protocolo tag 134).',
+                },
+                {
                   key: 'gifs' as const,
                   title: 'Animações GIF',
                   desc: 'Extrai quadros e codifica loops em formato de sticker WebP animado.',
@@ -171,7 +176,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {
                   key: 'commands' as const,
                   title: 'Gatilhos de Comando',
-                  desc: 'Ouve prefixos na legenda como !s, !sticker e !crop.',
+                  desc: 'Ouve prefixos na legenda como /som, !s, !sticker e !extrairsom.',
                 },
               ].map(({ key, title, desc }) => (
                 <div key={key} className="flex items-center justify-between gap-3">
@@ -184,9 +189,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </span>
                   </div>
                   <Switch
-                    checked={quickSettings[key] as boolean}
+                    checked={Boolean(quickSettings[key] ?? true)}
                     onChange={() => {
-                      const next = !quickSettings[key];
+                      const current = Boolean(quickSettings[key] ?? true);
+                      const next = !current;
                       onUpdateSettings({ [key]: next });
                       onShowToast(`${title.split(' ')[0]} ${next ? 'habilitado' : 'desabilitado'}`);
                     }}

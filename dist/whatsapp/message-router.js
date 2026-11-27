@@ -2,9 +2,10 @@ import { getAggregateVotesInPollMessage, normalizeMessageContent, jidNormalizedU
 import { decryptPollVote } from '@whiskeysockets/baileys/lib/Utils/process-message.js';
 import crypto from 'node:crypto';
 import { isGroupChat, isBroadcastChat, isNewsletterChat, sanitizeJidForLogs } from './chat-utils.js';
-import { detectMedia } from '../media/media-detector.js';
+import { detectMedia, extractContextInfo } from '../media/media-detector.js';
 import { parseCommand } from '../commands/command-parser.js';
 import { commandRouter } from '../commands/command-router.js';
+import { resolveAudioDownloadTarget } from '../commands/handlers/sound.js';
 import { mediaDownloader } from './media-downloader.js';
 import { stickerSender } from './sticker-sender.js';
 import { stickerProcessor } from '../media/sticker-processor.js';
@@ -201,7 +202,8 @@ export class MessageRouter {
         // REGRA 5: DETECÇÃO DE CONTEÚDO E MÍDIA
         // =========================================================================
         const detected = detectMedia(rawMessage);
-        const quotedRaw = rawMessage.message?.extendedTextMessage?.contextInfo?.quotedMessage || undefined;
+        const contextInfo = extractContextInfo(rawMessage);
+        const quotedRaw = contextInfo?.quotedMessage || undefined;
         const detectedQuoted = quotedRaw ? detectMedia(quotedRaw) : undefined;
         const extracted = {
             id: messageId,
@@ -217,9 +219,9 @@ export class MessageRouter {
             rawMessage,
             quotedMessage: detectedQuoted
                 ? {
-                    id: rawMessage.message?.extendedTextMessage?.contextInfo?.stanzaId || 'quoted',
+                    id: contextInfo?.stanzaId || 'quoted',
                     chatId,
-                    senderJid: rawMessage.message?.extendedTextMessage?.contextInfo?.participant || chatId,
+                    senderJid: contextInfo?.participant || chatId,
                     fromMe: false,
                     isGroup: false,
                     mediaType: detectedQuoted.type,
@@ -312,13 +314,23 @@ export class MessageRouter {
                 reply: async (text) => {
                     await stickerSender.sendText(sock, chatId, text, rawMessage);
                 },
-                sendSticker: async (buffer, isAnimated = false) => {
-                    await stickerSender.sendSticker(sock, chatId, buffer, rawMessage, { isAnimated });
+                sendSticker: async (buffer, isAnimated = false, sound) => {
+                    await stickerSender.sendSticker(sock, chatId, buffer, rawMessage, {
+                        isAnimated,
+                        ...(sound || {}),
+                    });
+                },
+                sendAudio: async (audioBuffer, audioOpts) => {
+                    await stickerSender.sendAudio(sock, chatId, audioBuffer, rawMessage, audioOpts);
                 },
                 processMedia: async (options) => {
-                    await this.queueMediaProcessing(sock, extracted, extracted.quotedMessage && extracted.quotedMessage.mediaType !== 'UNKNOWN'
-                        ? extracted.quotedMessage
-                        : extracted, options);
+                    const isVisual = (t) => t === 'IMAGE' || t === 'VIDEO' || t === 'GIF' || t === 'STICKER';
+                    const visualTarget = isVisual(extracted.mediaType)
+                        ? extracted
+                        : extracted.quotedMessage && isVisual(extracted.quotedMessage.mediaType)
+                            ? extracted.quotedMessage
+                            : extracted;
+                    await this.queueMediaProcessing(sock, extracted, visualTarget, options);
                 },
                 senderPhone,
                 senderName,
@@ -463,6 +475,55 @@ export class MessageRouter {
             if (handled)
                 return;
         }
+        // =========================================================================
+        // REGRA 6.4.5: ÁUDIO RESPONDENDO A MÍDIA VISUAL (COMBO FIGURINHA COM SOM)
+        // =========================================================================
+        const isAudioReplyingVisual = detected.type === 'AUDIO' &&
+            extracted.quotedMessage &&
+            ['IMAGE', 'VIDEO', 'GIF', 'STICKER'].includes(extracted.quotedMessage.mediaType);
+        if (isAudioReplyingVisual && extracted.quotedMessage) {
+            const audioSource = resolveAudioDownloadTarget(extracted);
+            const visualTarget = extracted.quotedMessage;
+            if (audioSource && currentSettings.autoSound) {
+                if (currentSettings.processingMode === 'interactive') {
+                    await sessionManager.addMediaToBatch({
+                        chatId,
+                        senderJid: extracted.senderJid,
+                        sourceMessageId: messageId,
+                        mediaType: 'image',
+                        mimetype: 'image/jpeg',
+                        originalMedia: {
+                            ...visualTarget,
+                            quotedMessage: extracted,
+                        },
+                        rawMessage,
+                    }, async (session) => {
+                        await stickerSender.sendText(sock, chatId, '🔊 *Áudio recebido!* Deseja unir esse áudio à mídia respondida?', rawMessage);
+                        const sentPoll = await sendInteractivePoll(sock, chatId, {
+                            type: 'media',
+                            title: '🎵 Criar Figurinha com Som?',
+                            options: [
+                                { id: 'media_sound', title: '🔊 Criar Figurinha com som' },
+                                { id: 'cancel', title: '❌ Cancelar' },
+                            ],
+                            metadata: { sessionId: session.id },
+                            expiresInMs: 10 * 60 * 1000,
+                        });
+                        if (sentPoll?.key?.id) {
+                            sessionManager.updateSession(session.id, { pollMessageId: sentPoll.key.id });
+                        }
+                    }, 0);
+                    return;
+                }
+                await this.queueMediaProcessing(sock, extracted, visualTarget, {
+                    withSound: true,
+                    explicitSoundRequest: true,
+                    customAudioMessage: audioSource,
+                    forceStatic: visualTarget.mediaType === 'IMAGE' || visualTarget.mediaType === 'STICKER',
+                });
+                return;
+            }
+        }
         // Se não for mídia suportada (ex: texto comum, áudio, documento, sticker) -> ignorar silenciosamente
         if (detected.type !== 'IMAGE' &&
             detected.type !== 'VIDEO' &&
@@ -543,9 +604,16 @@ export class MessageRouter {
                     : '📸 *Recebi sua mídia!*\nComo você quer transformá-la?';
                 logger.info({ chatId, sessionId: session.id, count }, '📱 Menu interativo contextual enviado para lote de mídia');
                 await stickerSender.sendText(sock, chatId, contextMsg, session.rawMessage || rawMessage);
+                const quotedAudioTarget = extracted.quotedMessage &&
+                    (extracted.quotedMessage.mediaType === 'AUDIO' || extracted.quotedMessage.mediaType === 'STICKER')
+                    ? resolveAudioDownloadTarget(extracted.quotedMessage)
+                    : null;
                 const pollTitle = isBatch ? `🎨 Opções para ${count} mídias:` : '🎨 Escolha o formato desejado:';
                 const pollOptions = session.mediaType === 'image'
                     ? [
+                        ...(quotedAudioTarget
+                            ? [{ id: 'media_sound', title: '🔊 Figurinha com som (áudio)' }]
+                            : []),
                         { id: 'media_normal', title: '🖼️ Figurinha Normal' },
                         { id: 'media_meme', title: '😂 Meme (Adicionar texto)' },
                         { id: 'media_outline', title: '⬜ Borda Branca' },
@@ -553,12 +621,20 @@ export class MessageRouter {
                         { id: 'media_static', title: '📷 Imagem estática' },
                         { id: 'cancel', title: '❌ Cancelar' },
                     ]
-                    : [
-                        { id: 'media_animated', title: '🎞️ Figurinha animada' },
-                        { id: 'media_static', title: '📷 Imagem estática' },
-                        { id: 'media_meme', title: '😂 Meme (Com texto)' },
-                        { id: 'cancel', title: '❌ Cancelar' },
-                    ];
+                    : session.mediaType === 'video'
+                        ? [
+                            { id: 'media_sound', title: '🔊 Figurinha com som' },
+                            { id: 'media_animated', title: '🎞️ Figurinha sem som' },
+                            { id: 'media_static', title: '📷 Imagem estática' },
+                            { id: 'media_meme', title: '😂 Meme (Com texto)' },
+                            { id: 'cancel', title: '❌ Cancelar' },
+                        ]
+                        : [
+                            { id: 'media_animated', title: '🎞️ Figurinha animada' },
+                            { id: 'media_static', title: '📷 Imagem estática' },
+                            { id: 'media_meme', title: '😂 Meme (Com texto)' },
+                            { id: 'cancel', title: '❌ Cancelar' },
+                        ];
                 const sentPoll = await sendInteractivePoll(sock, chatId, {
                     type: 'media',
                     title: pollTitle,
@@ -573,8 +649,18 @@ export class MessageRouter {
             return;
         }
         // Modo automático direto
-        console.log(`⚡ Mídia recebida (${detected.type})! Criando figurinha automaticamente sem precisar de comando...`);
-        await this.queueMediaProcessing(sock, extracted, extracted);
+        const autoQuotedAudio = (detected.type === 'IMAGE' || detected.type === 'GIF') &&
+            extracted.quotedMessage &&
+            (extracted.quotedMessage.mediaType === 'AUDIO' || extracted.quotedMessage.mediaType === 'STICKER')
+            ? resolveAudioDownloadTarget(extracted.quotedMessage)
+            : null;
+        const enableAutoSound = Boolean(currentSettings.autoSound &&
+            (detected.type === 'VIDEO' || autoQuotedAudio));
+        console.log(`⚡ Mídia recebida (${detected.type})! Criando figurinha${enableAutoSound ? ' com som' : ''} automaticamente sem precisar de comando...`);
+        await this.queueMediaProcessing(sock, extracted, extracted, {
+            ...(enableAutoSound ? { withSound: true } : {}),
+            ...(autoQuotedAudio ? { customAudioMessage: autoQuotedAudio } : {}),
+        });
     }
     /**
      * Processa a resposta do usuário dentro de um fluxo interativo ativo.
@@ -622,6 +708,21 @@ export class MessageRouter {
                 return keywords.some((kw) => lower.includes(kw));
             };
             if (session.mediaType === 'image') {
+                if (choice === 'media_sound' || isChoice('som', 'com som', 'áudio', 'audio')) {
+                    const quotedAudio = resolveAudioDownloadTarget(mediaList[0]?.quotedMessage);
+                    if (quotedAudio) {
+                        const msg = isBatch
+                            ? `⏳ Criando ${count} figurinhas com som...`
+                            : '⏳ Criando figurinha com som...';
+                        await stickerSender.sendText(sock, chatId, msg, rawMessage);
+                        await processBatch({
+                            withSound: true,
+                            explicitSoundRequest: true,
+                            customAudioMessage: quotedAudio,
+                        });
+                        return true;
+                    }
+                }
                 if (choice === 'media_normal' || isChoice('1', 'figurinha', 'figurinhas', 'sticker', 'stickers', 'padrao', 'padrão')) {
                     const msg = isBatch
                         ? `⏳ Criando ${count} figurinhas...`
@@ -668,7 +769,15 @@ export class MessageRouter {
             }
             else {
                 // GIF ou VÍDEO
-                if (choice === 'media_animated' || isChoice('1', 'animada', 'animadas', 'figurinha', 'sticker')) {
+                if (choice === 'media_sound' || isChoice('som', 'com som', 'áudio', 'audio')) {
+                    const msg = isBatch
+                        ? `⏳ Gerando ${count} figurinhas animadas com som...`
+                        : '⏳ Gerando figurinha animada com som...';
+                    await stickerSender.sendText(sock, chatId, msg, rawMessage);
+                    await processBatch({ withSound: true, explicitSoundRequest: true });
+                    return true;
+                }
+                if (choice === 'media_animated' || isChoice('1', 'animada', 'sem som', 'animadas', 'figurinha', 'sticker')) {
                     const msg = isBatch
                         ? `⏳ Gerando ${count} figurinhas animadas...`
                         : '⏳ Gerando figurinha animada...';
@@ -790,23 +899,46 @@ export class MessageRouter {
                 const jobDir = await createJobDir(activeJob.id);
                 try {
                     systemMonitor.addDebugLog('processor', `Iniciando download e processamento para job ${jobId}`);
-                    // 1. Faz o download seguro da mídia (concorrente, sem lock)
-                    const downloaded = await mediaDownloader.download(mediaTarget.rawMessage, mediaTarget.mediaType, jobDir, sock.updateMediaMessage);
-                    // 2. Converte a mídia para figurinha WebP (Sharp para imagem, FFmpeg para vídeo/GIF) (concorrente, sem lock)
-                    const result = await stickerProcessor.process(mediaTarget.mediaType, downloaded.filePath, jobDir, finalOptions);
-                    // 3. Envia a figurinha gerada de volta para o chat privado
-                    await stickerSender.sendSticker(sock, sourceMessage.chatId, result.outputBuffer, mediaTarget.rawMessage || sourceMessage.rawMessage, { isAnimated: result.isAnimated });
-                    console.log(`✅ Figurinha entregue com sucesso para ${sourceMessage.chatId}!`);
+                    // 1. Faz o download seguro da mídia (e do áudio customizado, se houver, em paralelo)
+                    const [downloaded, downloadedAudio] = await Promise.all([
+                        mediaDownloader.download(mediaTarget.rawMessage, mediaTarget.mediaType, jobDir, sock.updateMediaMessage),
+                        finalOptions.customAudioMessage
+                            ? mediaDownloader.download(finalOptions.customAudioMessage.message, finalOptions.customAudioMessage.mediaType, jobDir, sock.updateMediaMessage)
+                            : Promise.resolve(null),
+                    ]);
+                    const processingInputOptions = downloadedAudio
+                        ? { ...finalOptions, customAudioPath: downloadedAudio.filePath }
+                        : finalOptions;
+                    // 2. Converte a mídia para figurinha WebP (Sharp para imagem, FFmpeg para vídeo/GIF/Opus)
+                    const result = await stickerProcessor.process(mediaTarget.mediaType, downloaded.filePath, jobDir, processingInputOptions);
+                    // 3. Envia a figurinha gerada (com ou sem som) de volta para o chat privado
+                    const replyTargetMessage = mediaTarget.rawMessage?.key
+                        ? mediaTarget.rawMessage
+                        : sourceMessage.rawMessage;
+                    const sendRes = await stickerSender.sendSticker(sock, sourceMessage.chatId, result.outputBuffer, replyTargetMessage, {
+                        isAnimated: result.isAnimated,
+                        audioBuffer: result.audioBuffer,
+                        audioDurationMs: result.audioDurationMs,
+                    });
+                    const sentWithSound = Boolean(sendRes?.sentWithSound);
+                    if (finalOptions.explicitSoundRequest && !sentWithSound) {
+                        const fallbackNotice = result.soundFallbackReason ||
+                            '🔇 Não foi possível acoplar o som no WhatsApp, então enviei a figurinha sem som.';
+                        await stickerSender.sendText(sock, sourceMessage.chatId, fallbackNotice, sourceMessage.rawMessage);
+                    }
+                    console.log(`✅ Figurinha${sentWithSound ? ' com som' : ''} entregue com sucesso para ${sourceMessage.chatId}!`);
                     // FASE H: Registra estatística de uso bem-sucedido
-                    const operationName = finalOptions.memeText
-                        ? 'meme'
-                        : finalOptions.outline
-                            ? 'outline'
-                            : finalOptions.shadow
-                                ? 'shadow'
-                                : finalOptions.forceStatic
-                                    ? 'static'
-                                    : 'sticker';
+                    const operationName = sentWithSound
+                        ? 'sound-sticker'
+                        : finalOptions.memeText
+                            ? 'meme'
+                            : finalOptions.outline
+                                ? 'outline'
+                                : finalOptions.shadow
+                                    ? 'shadow'
+                                    : finalOptions.forceStatic
+                                        ? 'static'
+                                        : 'sticker';
                     statisticsManager.recordSuccess(senderPhone, senderName, mediaTarget.mediaType, result.processingTimeMs);
                     // COTA FREEMIUM: Confirmação atômica da reserva (COMMIT)
                     if (hasReservedSlot) {
@@ -831,7 +963,11 @@ export class MessageRouter {
                         status: 'Processed',
                         processingTimeMs: result.processingTimeMs,
                         sizeKb: Math.round(result.sizeBytes / 1024),
-                        commandUsed: sourceMessage.caption || sourceMessage.text ? 'Manual' : 'Auto-detect',
+                        commandUsed: sourceMessage.caption || sourceMessage.text
+                            ? 'Manual'
+                            : sentWithSound
+                                ? '🔊 Auto-Som'
+                                : 'Auto-detect',
                     });
                     accessControl.incrementConverted(senderPhone);
                     systemMonitor.addDebugLog('compression', 'Figurinha entregue com sucesso', {

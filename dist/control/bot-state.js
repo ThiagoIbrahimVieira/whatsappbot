@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
     autoImage: config.AUTO_IMAGE,
     autoVideo: config.AUTO_VIDEO,
     autoGif: config.AUTO_GIF,
+    autoSound: true,
     commandsEnabled: config.COMMANDS_ENABLED,
     autoCropSquare: true,
     keepQuality: true,

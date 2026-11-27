@@ -7,6 +7,7 @@ export interface BotSettings {
     autoImage: boolean;
     autoVideo: boolean;
     autoGif: boolean;
+    autoSound: boolean;
     commandsEnabled: boolean;
     autoCropSquare: boolean;
     keepQuality: boolean;

@@ -5,8 +5,24 @@ import { config } from '../config/config.js';
 import type { ProcessingResult, ProcessingOptions } from '../types/media.js';
 import { runFFmpeg, probeMediaWithFFmpeg } from './ffmpeg.js';
 import { addExifToWebp } from './metadata.js';
+import { extractAudioToOpus, type AudioExtractionResult } from './audio-processor.js';
 import { ProcessingError, StickerTooLargeError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+
+function mapAudioFallbackReason(reason?: AudioExtractionResult['reason']): string | undefined {
+  switch (reason) {
+    case 'no_audio':
+      return 'Esse vídeo não tem faixa de áudio, então enviei a figurinha normal.';
+    case 'silent':
+      return 'O áudio desse vídeo está mudo, então enviei a figurinha sem som.';
+    case 'too_large':
+      return 'O áudio excedeu o limite suportado pelo WhatsApp, então enviei sem som.';
+    case 'failed':
+      return 'Não consegui converter o áudio desse vídeo, então enviei a figurinha sem som.';
+    default:
+      return undefined;
+  }
+}
 
 export class VideoProcessor {
   /**
@@ -99,6 +115,16 @@ export class VideoProcessor {
         speedFactor = options.speed;
       }
 
+      // Extração de áudio em paralelo caso Figurinha com Som esteja habilitada
+      const shouldIncludeAudio = Boolean(options.withSound || options.customAudioPath);
+      const audioSourcePath = options.customAudioPath || inputPath;
+      const audioPromise = shouldIncludeAudio
+        ? extractAudioToOpus(audioSourcePath, outputDir, {
+            maxDurationSeconds: options.customAudioPath ? CONSTANTS.SOUND_STICKER_MAX_AUDIO_SECONDS : durationToUse,
+            speed: options.customAudioPath ? 1.0 : speedFactor,
+          })
+        : undefined;
+
       let bestBuffer: Buffer | null = null;
 
       for (const attempt of uniqueAttempts) {
@@ -180,6 +206,11 @@ export class VideoProcessor {
       const targetStickerPath = path.join(outputDir, 'sticker.webp');
       await fs.writeFile(targetStickerPath, bestBuffer);
 
+      const audioResult = audioPromise ? await audioPromise : undefined;
+      const audioBuffer = audioResult?.audioBuffer || undefined;
+      const soundFallbackReason =
+        shouldIncludeAudio && !audioBuffer ? mapAudioFallbackReason(audioResult?.reason) : undefined;
+
       const processingTimeMs = Date.now() - startTime;
 
       logger.info(
@@ -189,8 +220,12 @@ export class VideoProcessor {
           processingTimeMs,
           sizeBytes: bestBuffer.length,
           durationTrimmed: durationToUse,
+          hasSound: Boolean(audioBuffer),
+          audioBytes: audioBuffer?.length || 0,
         },
-        'Figurinha animada de vídeo gerada com sucesso'
+        audioBuffer
+          ? 'Figurinha animada com som gerada com sucesso'
+          : 'Figurinha animada de vídeo gerada com sucesso'
       );
 
       return {
@@ -202,6 +237,14 @@ export class VideoProcessor {
         height: CONSTANTS.STICKER_HEIGHT,
         sizeBytes: bestBuffer.length,
         processingTimeMs,
+        ...(audioBuffer
+          ? {
+              audioBuffer,
+              audioDurationMs: audioResult!.durationMs,
+              hasSound: true,
+            }
+          : {}),
+        ...(soundFallbackReason ? { soundFallbackReason } : {}),
       };
     } catch (err) {
       if (err instanceof StickerTooLargeError || err instanceof ProcessingError) {

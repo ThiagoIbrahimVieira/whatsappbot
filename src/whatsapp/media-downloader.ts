@@ -51,6 +51,7 @@ export class MediaDownloader {
       const mediaContent =
         msgObj?.imageMessage ||
         msgObj?.videoMessage ||
+        msgObj?.audioMessage ||
         msgObj?.documentMessage ||
         msgObj?.stickerMessage;
       const mime = String(mediaContent?.mimetype || '').toLowerCase();
@@ -60,11 +61,18 @@ export class MediaDownloader {
       else if (mime.includes('webp')) ext = 'webp';
       else if (mime.includes('gif')) ext = 'gif';
       else if (mime.includes('jpeg') || mime.includes('jpg')) ext = 'jpg';
+      else if (mime.includes('ogg') || mime.includes('opus')) ext = 'ogg';
+      else if (mime.includes('mpeg') || mime.includes('mp3')) ext = 'mp3';
+      else if (mime.includes('mp4') && mediaType === 'AUDIO') ext = 'm4a';
+      else if (mime.includes('aac')) ext = 'aac';
+      else if (mime.includes('wav')) ext = 'wav';
       else if (mime.includes('mp4')) ext = 'mp4';
       else if (mime.includes('webm')) ext = 'webm';
       else if (mediaType === 'IMAGE') ext = 'jpg';
       else if (mediaType === 'VIDEO') ext = 'mp4';
       else if (mediaType === 'GIF') ext = 'gif';
+      else if (mediaType === 'AUDIO') ext = 'ogg';
+      else if (mediaType === 'STICKER') ext = 'webp';
 
       const safeFileName = `input_${Date.now()}.${ext}`;
       const filePath = path.join(jobDir, safeFileName);

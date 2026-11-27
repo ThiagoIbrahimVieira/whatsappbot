@@ -137,6 +137,7 @@ export async function handleApiRequest(req, res, rawUrlPath) {
                 images: settings.autoImage,
                 videos: settings.autoVideo,
                 gifs: settings.autoGif,
+                autoSound: settings.autoSound,
                 commands: settings.commandsEnabled,
                 autoCropSquare: settings.autoCropSquare,
                 keepQuality: settings.keepQuality,
@@ -197,6 +198,8 @@ export async function handleApiRequest(req, res, rawUrlPath) {
             updates.autoVideo = body.videos;
         if (typeof body.gifs === 'boolean')
             updates.autoGif = body.gifs;
+        if (typeof body.autoSound === 'boolean')
+            updates.autoSound = body.autoSound;
         if (typeof body.commands === 'boolean')
             updates.commandsEnabled = body.commands;
         if (typeof body.autoCropSquare === 'boolean')

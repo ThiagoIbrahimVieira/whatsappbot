@@ -12,7 +12,15 @@ export interface CommandContext {
   message: ExtractedMessage;
   command: ParsedCommand;
   reply: (text: string) => Promise<void>;
-  sendSticker?: (buffer: Buffer, isAnimated?: boolean) => Promise<void>;
+  sendSticker?: (
+    buffer: Buffer,
+    isAnimated?: boolean,
+    sound?: { audioBuffer: Buffer; durationMs: number }
+  ) => Promise<void>;
+  sendAudio?: (
+    audioBuffer: Buffer,
+    options?: { ptt?: boolean; seconds?: number }
+  ) => Promise<void>;
   processMedia: (options?: ProcessingOptions) => Promise<void>;
   senderPhone?: string;
   senderName?: string;

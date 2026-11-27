@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Zap,
   Activity,
+  Volume2,
 } from 'lucide-react';
 import { MetricsData, SystemInfo, ActivityItem, QuickSettings, AccessMode, NavView } from '../types';
 
@@ -97,6 +98,7 @@ const MediaIcon: React.FC<{ type: string }> = ({ type }) => {
     IMAGE: { icon: FileImage, color: 'var(--accent-blue)' },
     VIDEO: { icon: Video,     color: '#A78BFA' },
     GIF:   { icon: Film,      color: 'var(--accent-gold)' },
+    AUDIO: { icon: Volume2,   color: 'var(--accent-emerald)' },
   };
   const item = map[type] ?? map['IMAGE'];
   const Icon = item.icon;
@@ -515,10 +517,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="space-y-4">
               {[
-                { key: 'images' as const,   label: 'Imagens',  sub: 'Converte fotos em stickers WebP.' },
-                { key: 'videos' as const,   label: 'Vídeos',   sub: 'MP4 até 10s → WebP animado.' },
-                { key: 'gifs' as const,     label: 'GIFs',     sub: 'Loops GIF → WebP animado.' },
-                { key: 'commands' as const, label: 'Comandos', sub: 'Gatilhos !s, !sticker, !crop.' },
+                { key: 'images' as const,    label: 'Imagens',           sub: 'Converte fotos em stickers WebP.' },
+                { key: 'videos' as const,    label: 'Vídeos',            sub: 'MP4 até 10s → WebP animado.' },
+                { key: 'autoSound' as const, label: 'Figurinhas c/ Som', sub: 'Anexa áudio Ogg/Opus nos vídeos.' },
+                { key: 'gifs' as const,      label: 'GIFs',              sub: 'Loops GIF → WebP animado.' },
+                { key: 'commands' as const,  label: 'Comandos',          sub: 'Gatilhos /som, !s, !sticker.' },
               ].map(({ key, label, sub }) => (
                 <div key={key} className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -530,7 +533,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </span>
                   </div>
                   <Switch
-                    checked={quickSettings[key] as boolean}
+                    checked={Boolean(quickSettings[key] ?? true)}
                     onChange={() => onToggleSetting(key)}
                     label={`Toggle ${label}`}
                   />

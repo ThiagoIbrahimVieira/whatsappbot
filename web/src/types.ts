@@ -45,6 +45,7 @@ export interface QuickSettings {
   images: boolean;
   videos: boolean;
   gifs: boolean;
+  autoSound?: boolean;
   commands: boolean;
   autoCropSquare: boolean;
   keepQuality: boolean;

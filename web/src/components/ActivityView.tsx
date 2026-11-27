@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   Trash2,
   RefreshCw,
+  Volume2,
 } from 'lucide-react';
 import { ActivityItem, ActivityStatus, MediaType } from '../types';
 
@@ -97,6 +98,20 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
           >
             <Film className="w-3 h-3" />
             GIF
+          </span>
+        );
+      case 'AUDIO':
+        return (
+          <span
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono font-medium"
+            style={{
+              background: 'var(--accent-emerald-dim)',
+              color: 'var(--accent-emerald)',
+              border: '1px solid rgba(16,185,129,0.22)',
+            }}
+          >
+            <Volume2 className="w-3 h-3" />
+            AUDIO
           </span>
         );
       default:

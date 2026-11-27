@@ -15,6 +15,11 @@ export const CONSTANTS = {
   MAX_ANIMATED_DURATION_SECONDS: 10,
   DEFAULT_MAX_ANIMATED_DURATION_SECONDS: 10,
 
+  // Limites para figurinhas com som (áudio Ogg/Opus acoplado)
+  SOUND_STICKER_MAX_AUDIO_SECONDS: 10,
+  SOUND_STICKER_MAX_AUDIO_BYTES: 350 * 1024,
+  SOUND_STICKER_SILENCE_DB: -50,
+
   // Taxa de quadros para WebP animado
   DEFAULT_ANIMATED_FPS: 12,
   MIN_ANIMATED_FPS: 8,

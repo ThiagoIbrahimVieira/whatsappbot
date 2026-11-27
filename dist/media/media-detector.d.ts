@@ -8,11 +8,16 @@ export interface DetectedMedia {
     rawMediaMessage?: any;
     fileLength?: number;
     seconds?: number;
+    hasEmbeddedSound?: boolean;
 }
 /**
  * Desembrulha mensagens aninhadas como ViewOnce, Ephemeral, etc.
  */
 export declare function unwrapMessage(rawMessage: any): any;
+/**
+ * Extrai o `contextInfo` de qualquer tipo de mensagem suportada (texto, foto, vídeo, áudio ou figurinha).
+ */
+export declare function extractContextInfo(rawMessage: any): any | undefined;
 /**
  * Detecta o tipo de mídia ou conteúdo de uma mensagem sem realizar download ou processamento.
  */

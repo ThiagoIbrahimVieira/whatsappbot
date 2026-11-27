@@ -10,8 +10,9 @@ O **WhatsApp Auto Sticker** pode operar de duas formas principais em conversas p
 
 Quando o modo interativo está ativo (`PROCESSING_MODE=interactive`), ao enviar uma mídia o usuário recebe uma enquete oficial do WhatsApp:
 
+* **🔊 Figurinha com som** ➔ Converte vídeo (ou foto+áudio) em **Audio Sticker nativo** (WebP 512×512 + Ogg/Opus via tag `134`).
 * **📸 Imagem estática** ➔ Converte direto para figurinha WebP 512x512.
-* **🎞️ Figurinha animada** ➔ Converte vídeo ou GIF em figurinha em movimento (loop infinito).
+* **🎞️ Figurinha animada** ➔ Converte vídeo ou GIF em figurinha em movimento sem som (loop infinito).
 * **🎭 Meme (Com texto)** ➔ Aplica o estilo de meme (card com texto superior/inferior).
 * **✨ Contorno Branco** ➔ Aplica borda branca suave ao redor da foto.
 * **🌑 Sombra Projetada** ➔ Adiciona profundidade e sombra ao redor da imagem.
@@ -28,6 +29,8 @@ Todos os comandos podem ser enviados diretamente ou respondendo (citando) a uma 
 | Comando | Sinônimos | Descrição | Exemplo de Uso |
 | :--- | :--- | :--- | :--- |
 | `/sticker` | `/s`, `/f`, `/figurinha` | Converte a foto, vídeo ou GIF em figurinha. | `/sticker` |
+| `/som` | `!som`, `/fs`, `/figsom`, `/sound` | Cria **Figurinha com Som** a partir de vídeo ou combinando foto/figurinha + áudio citado. Aceita `on`/`off` para o som automático ou duração (`/som 5`). | `/som` ou `/som 5` |
+| `/extrairsom` | `/toaudio`, `/tomp3`, `/audio`, `/voz` | Extrai a faixa de áudio de um vídeo ou de uma figurinha com som e envia no chat. | `/extrairsom` ou `/voz` |
 | `/static` | `/estatica` | Força a criação de figurinha estática. Se usado em vídeo, extrai o primeiro frame. | `/static` ou `/static 3` (segundo 3) |
 | `/video` | `/v`, `/animada` | Força a criação de figurinha animada a partir de vídeo ou GIF. | `/video` |
 | `/gif` | `/g` | Converte um arquivo GIF em figurinha animada com loop contínuo. | `/gif` |

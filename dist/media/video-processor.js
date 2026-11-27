@@ -4,8 +4,23 @@ import { CONSTANTS } from '../config/constants.js';
 import { config } from '../config/config.js';
 import { runFFmpeg, probeMediaWithFFmpeg } from './ffmpeg.js';
 import { addExifToWebp } from './metadata.js';
+import { extractAudioToOpus } from './audio-processor.js';
 import { ProcessingError, StickerTooLargeError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+function mapAudioFallbackReason(reason) {
+    switch (reason) {
+        case 'no_audio':
+            return 'Esse vídeo não tem faixa de áudio, então enviei a figurinha normal.';
+        case 'silent':
+            return 'O áudio desse vídeo está mudo, então enviei a figurinha sem som.';
+        case 'too_large':
+            return 'O áudio excedeu o limite suportado pelo WhatsApp, então enviei sem som.';
+        case 'failed':
+            return 'Não consegui converter o áudio desse vídeo, então enviei a figurinha sem som.';
+        default:
+            return undefined;
+    }
+}
 export class VideoProcessor {
     /**
      * Converte um arquivo de vídeo em figurinha animada WebP 512x512 sem áudio.
@@ -63,6 +78,15 @@ export class VideoProcessor {
             if (options.speed && options.speed >= 0.25 && options.speed <= 4.0) {
                 speedFactor = options.speed;
             }
+            // Extração de áudio em paralelo caso Figurinha com Som esteja habilitada
+            const shouldIncludeAudio = Boolean(options.withSound || options.customAudioPath);
+            const audioSourcePath = options.customAudioPath || inputPath;
+            const audioPromise = shouldIncludeAudio
+                ? extractAudioToOpus(audioSourcePath, outputDir, {
+                    maxDurationSeconds: options.customAudioPath ? CONSTANTS.SOUND_STICKER_MAX_AUDIO_SECONDS : durationToUse,
+                    speed: options.customAudioPath ? 1.0 : speedFactor,
+                })
+                : undefined;
             let bestBuffer = null;
             for (const attempt of uniqueAttempts) {
                 const { fps, quality } = attempt;
@@ -123,6 +147,9 @@ export class VideoProcessor {
             // Salva a versão final com os metadados EXIF
             const targetStickerPath = path.join(outputDir, 'sticker.webp');
             await fs.writeFile(targetStickerPath, bestBuffer);
+            const audioResult = audioPromise ? await audioPromise : undefined;
+            const audioBuffer = audioResult?.audioBuffer || undefined;
+            const soundFallbackReason = shouldIncludeAudio && !audioBuffer ? mapAudioFallbackReason(audioResult?.reason) : undefined;
             const processingTimeMs = Date.now() - startTime;
             logger.info({
                 event: 'sticker_generated',
@@ -130,7 +157,11 @@ export class VideoProcessor {
                 processingTimeMs,
                 sizeBytes: bestBuffer.length,
                 durationTrimmed: durationToUse,
-            }, 'Figurinha animada de vídeo gerada com sucesso');
+                hasSound: Boolean(audioBuffer),
+                audioBytes: audioBuffer?.length || 0,
+            }, audioBuffer
+                ? 'Figurinha animada com som gerada com sucesso'
+                : 'Figurinha animada de vídeo gerada com sucesso');
             return {
                 outputPath: targetStickerPath,
                 outputBuffer: bestBuffer,
@@ -140,6 +171,14 @@ export class VideoProcessor {
                 height: CONSTANTS.STICKER_HEIGHT,
                 sizeBytes: bestBuffer.length,
                 processingTimeMs,
+                ...(audioBuffer
+                    ? {
+                        audioBuffer,
+                        audioDurationMs: audioResult.durationMs,
+                        hasSound: true,
+                    }
+                    : {}),
+                ...(soundFallbackReason ? { soundFallbackReason } : {}),
             };
         }
         catch (err) {

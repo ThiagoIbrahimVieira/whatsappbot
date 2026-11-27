@@ -13,6 +13,7 @@ export interface BotSettings {
   autoImage: boolean;
   autoVideo: boolean;
   autoGif: boolean;
+  autoSound: boolean;
   commandsEnabled: boolean;
   autoCropSquare: boolean;
   keepQuality: boolean;
@@ -43,6 +44,7 @@ const DEFAULT_SETTINGS: BotSettings = {
   autoImage: config.AUTO_IMAGE,
   autoVideo: config.AUTO_VIDEO,
   autoGif: config.AUTO_GIF,
+  autoSound: true,
   commandsEnabled: config.COMMANDS_ENABLED,
   autoCropSquare: true,
   keepQuality: true,

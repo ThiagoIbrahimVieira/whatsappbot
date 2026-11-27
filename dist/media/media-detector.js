@@ -1,3 +1,4 @@
+import { getEmbeddedAudioFromStickerMessage } from '../whatsapp/sound-sticker.js';
 /**
  * Desembrulha mensagens aninhadas como ViewOnce, Ephemeral, etc.
  */
@@ -30,6 +31,21 @@ export function unwrapMessage(rawMessage) {
         msg = msg.documentWithCaptionMessage.message;
     }
     return msg;
+}
+/**
+ * Extrai o `contextInfo` de qualquer tipo de mensagem suportada (texto, foto, vídeo, áudio ou figurinha).
+ */
+export function extractContextInfo(rawMessage) {
+    const msg = unwrapMessage(rawMessage);
+    if (!msg)
+        return undefined;
+    return (msg.extendedTextMessage?.contextInfo ||
+        msg.imageMessage?.contextInfo ||
+        msg.videoMessage?.contextInfo ||
+        msg.audioMessage?.contextInfo ||
+        msg.stickerMessage?.contextInfo ||
+        msg.documentMessage?.contextInfo ||
+        undefined);
 }
 /**
  * Detecta o tipo de mídia ou conteúdo de uma mensagem sem realizar download ou processamento.
@@ -74,6 +90,7 @@ export function detectMedia(rawMessage) {
             mimetype: msg.stickerMessage.mimetype || 'image/webp',
             isGif: Boolean(msg.stickerMessage.isAnimated),
             rawMediaMessage: msg.stickerMessage,
+            hasEmbeddedSound: Boolean(getEmbeddedAudioFromStickerMessage(msg.stickerMessage)),
         };
     }
     // Áudio / Nota de voz

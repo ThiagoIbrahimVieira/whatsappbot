@@ -6,6 +6,9 @@ export declare const CONSTANTS: {
     readonly ANIMATED_STICKER_MAX_BYTES: number;
     readonly MAX_ANIMATED_DURATION_SECONDS: 10;
     readonly DEFAULT_MAX_ANIMATED_DURATION_SECONDS: 10;
+    readonly SOUND_STICKER_MAX_AUDIO_SECONDS: 10;
+    readonly SOUND_STICKER_MAX_AUDIO_BYTES: number;
+    readonly SOUND_STICKER_SILENCE_DB: -50;
     readonly DEFAULT_ANIMATED_FPS: 12;
     readonly MIN_ANIMATED_FPS: 8;
     readonly DEFAULT_CONCURRENT_JOBS: 2;

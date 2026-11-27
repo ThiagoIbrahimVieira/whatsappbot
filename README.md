@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5.0%2B-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/WhatsApp-Baileys-25D366?style=for-the-badge&logo=whatsapp&logoColor=white" alt="WhatsApp" />
   <img src="https://img.shields.io/badge/Engine-Sharp%20%26%20FFmpeg-FF6600?style=for-the-badge&logo=ffmpeg&logoColor=white" alt="FFmpeg" />
-  <img src="https://img.shields.io/badge/Tests-132%20Passed-brightgreen?style=for-the-badge&logo=vitest&logoColor=white" alt="Vitest" />
+  <img src="https://img.shields.io/badge/Tests-145%2B%20Passed-brightgreen?style=for-the-badge&logo=vitest&logoColor=white" alt="Vitest" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20Termux-blue?style=for-the-badge" alt="Platforms" />
 </p>
 
@@ -42,6 +42,7 @@ Amigo no WhatsApp ───(Envia Foto/Vídeo)───► Seu WhatsApp (Bot Con
 - 🖼️ **Transcodificação Direta para WebP:** Converte direto para WebP 512×512 sem passar por formatos intermediários em JPEG, evitando perda de qualidade (*generation loss*) e artefatos.
 - 🎨 **Fidelidade de Cores (sRGB):** Normaliza fotos tiradas em iPhones e câmeras modernas (Display P3) para o espaço de cores sRGB padrão, garantindo cores vivas e sem perfil ICC pesado.
 - 🎞️ **Figurinhas Animadas Otimizadas:** FFmpeg adaptativo (8 a 12 FPS) com `-loop 0`, fundo transparente real (`format=rgba`), duração calibrada até 10s e peso rigorosamente controlado para respeitar o limite de 500 KB do WhatsApp.
+- 🔊 **Figurinhas com Som Nativas (Audio Stickers):** Extração paralela para `Ogg/Opus` mono 48 kHz com `streamingSidecar` e empacotamento Protobuf na tag `134` do WhatsApp (vídeo com som ou foto + áudio respondido, comandos `/som` e `/extrairsom`).
 - 🗳️ **Menu Interativo por Enquetes Nativas:** Permite selecionar o efeito desejado tocando nas opções da enquete do próprio WhatsApp.
 - 🎭 **Criador de Memes e Efeitos Visuais:** Adiciona textos no estilo Meme Moderno (card com textos limpos no topo e rodapé), contorno de destaque fino (`/outline`) e sombras projetadas (`/shadow`).
 - 💎 **Sistema VIP e Limites Diários:** Controle de cotas por usuário, ranking dos mais ativos e ativação de VIP automática por envio de comprovante PIX.
@@ -110,7 +111,7 @@ flowchart LR
 
 ## 🧪 Testes Automatizados
 
-O projeto conta com uma suíte de **132 testes unitários e de integração** implementados com **Vitest**, garantindo confiabilidade total em cada alteração:
+O projeto conta com uma suíte completa de **testes unitários e de integração** implementados com **Vitest**, garantindo confiabilidade total em cada alteração:
 
 ```bash
 npm test

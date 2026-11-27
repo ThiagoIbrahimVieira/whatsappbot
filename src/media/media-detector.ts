@@ -1,4 +1,5 @@
 import type { MediaType } from '../types/media.js';
+import { getEmbeddedAudioFromStickerMessage } from '../whatsapp/sound-sticker.js';
 
 export interface DetectedMedia {
   type: MediaType;
@@ -9,6 +10,7 @@ export interface DetectedMedia {
   rawMediaMessage?: any;
   fileLength?: number;
   seconds?: number;
+  hasEmbeddedSound?: boolean;
 }
 
 /**
@@ -46,6 +48,24 @@ export function unwrapMessage(rawMessage: any): any {
   }
 
   return msg;
+}
+
+/**
+ * Extrai o `contextInfo` de qualquer tipo de mensagem suportada (texto, foto, vídeo, áudio ou figurinha).
+ */
+export function extractContextInfo(rawMessage: any): any | undefined {
+  const msg = unwrapMessage(rawMessage);
+  if (!msg) return undefined;
+
+  return (
+    msg.extendedTextMessage?.contextInfo ||
+    msg.imageMessage?.contextInfo ||
+    msg.videoMessage?.contextInfo ||
+    msg.audioMessage?.contextInfo ||
+    msg.stickerMessage?.contextInfo ||
+    msg.documentMessage?.contextInfo ||
+    undefined
+  );
 }
 
 /**
@@ -95,6 +115,7 @@ export function detectMedia(rawMessage: any): DetectedMedia {
       mimetype: msg.stickerMessage.mimetype || 'image/webp',
       isGif: Boolean(msg.stickerMessage.isAnimated),
       rawMediaMessage: msg.stickerMessage,
+      hasEmbeddedSound: Boolean(getEmbeddedAudioFromStickerMessage(msg.stickerMessage)),
     };
   }
 

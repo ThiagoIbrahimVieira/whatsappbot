@@ -11,6 +11,8 @@ export const handleHelp: CommandHandler = async (ctx) => {
     '',
     '📸 *CRIE:*',
     '• Envie fotos, GIFs ou vídeos diretamente',
+    '• */som* (ou *!som*) — Figurinha animada *com som* (vídeo ou foto+áudio)',
+    '• */extrairsom* — Extrai o áudio de vídeo ou figurinha com som',
     '• */sticker* ou */s* — Converte foto/vídeo respondido',
     '• */meme <texto>* — Gera meme (topo | base)',
     '• */static* — Extrai frame estático de vídeo',

@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.js';
 import { config } from '../config/config.js';
 import { generateQrArtifacts, getQrSvg } from './qr-generator.js';
 import { messageContentStore } from '../utils/cache.js';
+import { installSoundStickerProtoHooks } from './sound-sticker.js';
 export class WhatsAppConnection {
     sock = null;
     isConnected = false;
@@ -50,6 +51,7 @@ export class WhatsAppConnection {
      */
     async connect() {
         this.isManualShutdown = false;
+        installSoundStickerProtoHooks();
         const { state, saveCreds } = await initAuth();
         logger.info({ event: 'whatsapp_connecting' }, 'Iniciando conexão com o WhatsApp...');
         // Cria o socket com Baileys usando Pino logger em modo silent/warn para logs internos da lib

@@ -12,6 +12,7 @@ import { logger } from '../utils/logger.js';
 import { config } from '../config/config.js';
 import { generateQrArtifacts, getQrSvg } from './qr-generator.js';
 import { messageContentStore } from '../utils/cache.js';
+import { installSoundStickerProtoHooks } from './sound-sticker.js';
 
 export interface WhatsAppConnectionState {
   socket: WASocket | null;
@@ -66,6 +67,7 @@ export class WhatsAppConnection {
    */
   public async connect(): Promise<WASocket> {
     this.isManualShutdown = false;
+    installSoundStickerProtoHooks();
     const { state, saveCreds } = await initAuth();
 
     logger.info({ event: 'whatsapp_connecting' }, 'Iniciando conexão com o WhatsApp...');

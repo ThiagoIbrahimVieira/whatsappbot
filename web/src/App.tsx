@@ -48,6 +48,7 @@ const DEFAULT_SETTINGS: QuickSettings = {
   images: true,
   videos: true,
   gifs: true,
+  autoSound: true,
   commands: true,
   autoCropSquare: true,
   keepQuality: true,
