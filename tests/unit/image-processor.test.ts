@@ -191,4 +191,39 @@ describe('Image Processor (Sharp)', () => {
     const json = JSON.parse(exif.subarray(22, 22 + jsonLen).toString('utf-8'));
     expect(json['sticker-pack-id']).toBe('com.whatsapp.auto.sticker');
   });
+
+  it('deve preencher 512x512 sem barras transparentes quando crop="square" e gravar EXIF dinâmico', async () => {
+    const rectInput = await sharp({
+      create: {
+        width: 1280,
+        height: 720,
+        channels: 3,
+        background: { r: 40, g: 160, b: 220 },
+      },
+    })
+      .jpeg()
+      .toBuffer();
+
+    const result = await imageProcessor.processImage(rectInput, jobDir, {
+      crop: 'square',
+      packName: 'Feita por: Sonhador',
+      authorName: 'Criado por:\nBot Teste',
+    });
+
+    const meta = await sharp(result.outputBuffer).metadata();
+    expect(meta.width).toBe(512);
+    expect(meta.height).toBe(512);
+
+    // Canto (0,0) não deve ter transparência pois o crop 1:1 preenche todo o quadrado
+    const { data } = await sharp(result.outputBuffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(data[3]).toBe(255);
+
+    const img = new webpmux.Image();
+    await img.load(result.outputBuffer);
+    const exif = img.exif as Buffer;
+    const jsonLen = exif.readUInt32LE(14);
+    const json = JSON.parse(exif.subarray(22, 22 + jsonLen).toString('utf-8'));
+    expect(json['sticker-pack-name']).toBe('Feita por: Sonhador');
+    expect(json['sticker-pack-publisher']).toBe('Criado por:\nBot Teste');
+  });
 });

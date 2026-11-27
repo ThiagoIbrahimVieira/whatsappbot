@@ -504,6 +504,7 @@ export async function handleApiRequest(
     const jobDir = await createJobDir(`editor_${Date.now()}`);
     try {
       const options = body.options || {};
+      const currentSettings = botState.getSettings();
       const result = await imageProcessor.processImage(imageBuffer, jobDir, {
         rotate: options.rotate ? Number(options.rotate) : undefined,
         flip: Boolean(options.flip),
@@ -515,6 +516,8 @@ export async function handleApiRequest(
         topText: options.topText,
         bottomText: options.bottomText,
         quality: options.quality ? Number(options.quality) : undefined,
+        packName: typeof options.packName === 'string' ? options.packName : currentSettings.packName,
+        authorName: typeof options.authorName === 'string' ? options.authorName : currentSettings.authorName,
       });
 
       // Se solicitado, salva direto na biblioteca

@@ -11,6 +11,31 @@ export interface DetectedMedia {
   fileLength?: number;
   seconds?: number;
   hasEmbeddedSound?: boolean;
+  albumExpectedCount?: number;
+  albumParentId?: string;
+}
+
+/**
+ * Extrai metadados de associação de álbum nativo do WhatsApp (`albumMessage` / `MEDIA_ALBUM`).
+ */
+function extractAlbumParentId(rawMessage: any, msg: any): string | undefined {
+  const assoc =
+    rawMessage?.message?.messageContextInfo?.messageAssociation ||
+    msg?.messageContextInfo?.messageAssociation ||
+    msg?.imageMessage?.contextInfo?.messageAssociation ||
+    msg?.videoMessage?.contextInfo?.messageAssociation;
+
+  if (!assoc?.parentMessageKey?.id) {
+    return undefined;
+  }
+
+  const isAlbumAssoc =
+    assoc.associationType === undefined ||
+    assoc.associationType === null ||
+    assoc.associationType === 1 ||
+    assoc.associationType === 'MEDIA_ALBUM';
+
+  return isAlbumAssoc ? assoc.parentMessageKey.id : undefined;
 }
 
 /**
@@ -78,6 +103,20 @@ export function detectMedia(rawMessage: any): DetectedMedia {
     return { type: 'UNKNOWN', isGif: false };
   }
 
+  // Container de álbum nativo do WhatsApp (anuncia quantas fotos/vídeos virão juntos)
+  if (msg.albumMessage) {
+    const expectedImageCount = Number(msg.albumMessage.expectedImageCount || 0);
+    const expectedVideoCount = Number(msg.albumMessage.expectedVideoCount || 0);
+    const expectedTotal = expectedImageCount + expectedVideoCount;
+    return {
+      type: 'UNKNOWN',
+      isGif: false,
+      albumExpectedCount: expectedTotal > 0 ? expectedTotal : undefined,
+    };
+  }
+
+  const albumParentId = extractAlbumParentId(rawMessage, msg);
+
   // Imagem
   if (msg.imageMessage) {
     const im = msg.imageMessage;
@@ -89,6 +128,7 @@ export function detectMedia(rawMessage: any): DetectedMedia {
       text: im.caption || undefined,
       rawMediaMessage: im,
       fileLength: Number(im.fileLength) || undefined,
+      ...(albumParentId ? { albumParentId } : {}),
     };
   }
 
@@ -105,6 +145,7 @@ export function detectMedia(rawMessage: any): DetectedMedia {
       rawMediaMessage: vm,
       fileLength: Number(vm.fileLength) || undefined,
       seconds: Number(vm.seconds) || undefined,
+      ...(albumParentId ? { albumParentId } : {}),
     };
   }
 

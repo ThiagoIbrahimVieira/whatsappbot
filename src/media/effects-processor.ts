@@ -47,21 +47,27 @@ export class EffectsProcessor {
    */
   public async crop(
     imageBuffer: Buffer,
-    mode: 'square' | 'portrait' | 'auto' = 'square'
+    mode: 'square' | 'portrait' | 'auto' | 'contain' = 'square'
   ): Promise<Buffer> {
+    if (mode === 'contain') {
+      return imageBuffer;
+    }
+
     const sharp = await this.getSharpInstance();
-    const meta = await sharp(imageBuffer).metadata();
+    // Normaliza orientação EXIF antes de medir largura/altura e recortar (evita corte invertido em fotos de celular)
+    const orientedBuffer = await sharp(imageBuffer).rotate().toBuffer();
+    const meta = await sharp(orientedBuffer).metadata();
     const w = meta.width || 512;
     const h = meta.height || 512;
 
     if (mode === 'auto') {
       // Auto-crop: apara bordas transparentes ou com cor uniforme usando sharp.trim()
       try {
-        return await sharp(imageBuffer)
+        return await sharp(orientedBuffer)
           .trim({ threshold: 15 })
           .toBuffer();
       } catch {
-        return imageBuffer;
+        return orientedBuffer;
       }
     }
 
@@ -76,7 +82,7 @@ export class EffectsProcessor {
       const left = Math.max(0, Math.floor((w - targetW) / 2));
       const top = Math.max(0, Math.floor((h - targetH) / 2));
 
-      return await sharp(imageBuffer)
+      return await sharp(orientedBuffer)
         .extract({ left, top, width: targetW, height: targetH })
         .toBuffer();
     }
@@ -86,7 +92,7 @@ export class EffectsProcessor {
     const left = Math.max(0, Math.floor((w - side) / 2));
     const top = Math.max(0, Math.floor((h - side) / 2));
 
-    return await sharp(imageBuffer)
+    return await sharp(orientedBuffer)
       .extract({ left, top, width: side, height: side })
       .toBuffer();
   }

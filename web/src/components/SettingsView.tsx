@@ -169,6 +169,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   desc: 'Extrai e acopla o áudio Ogg/Opus nativamente nos stickers de vídeo (protocolo tag 134).',
                 },
                 {
+                  key: 'autoCropSquare' as const,
+                  title: 'Corte Quadrado Automático (1:1)',
+                  desc: 'Recorta fotos e vídeos no centro para preencher todo o quadrado 512×512 (use /inteiro para não cortar).',
+                },
+                {
                   key: 'gifs' as const,
                   title: 'Animações GIF',
                   desc: 'Extrai quadros e codifica loops em formato de sticker WebP animado.',
@@ -176,7 +181,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {
                   key: 'commands' as const,
                   title: 'Gatilhos de Comando',
-                  desc: 'Ouve prefixos na legenda como /som, !s, !sticker e !extrairsom.',
+                  desc: 'Ouve prefixos na legenda como /som, /inteiro, !s e !extrairsom.',
                 },
               ].map(({ key, title, desc }) => (
                 <div key={key} className="flex items-center justify-between gap-3">
@@ -253,6 +258,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="ex: @t.ibrhx_"
                 />
               </div>
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-3 pt-3"
+              style={{ borderTop: '1px solid var(--border-hairline)' }}
+            >
+              <div>
+                <span className="text-xs font-semibold block" style={{ color: 'var(--ink-primary)' }}>
+                  Assinar Criador ("Feita por: Nome")
+                </span>
+                <span className="text-xs block mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                  Exibe o nome configurado para o número em Acesso acima dos créditos do bot no card da figurinha.
+                </span>
+              </div>
+              <Switch
+                checked={Boolean(quickSettings.replyWithAuthor ?? true)}
+                onChange={() => {
+                  const next = !Boolean(quickSettings.replyWithAuthor ?? true);
+                  onUpdateSettings({ replyWithAuthor: next });
+                  onShowToast(`Assinatura do criador ${next ? 'habilitada' : 'desabilitada'}`);
+                }}
+                label="Assinar Criador no EXIF"
+              />
+            </div>
+
+            <div
+              className="rounded-xl p-3 text-xs space-y-1"
+              style={{
+                background: 'rgba(255,255,255,0.03)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <span className="text-[10px] font-semibold uppercase tracking-wider block" style={{ color: 'var(--ink-disabled)' }}>
+                Preview no WhatsApp
+              </span>
+              <p className="font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                {quickSettings.replyWithAuthor
+                  ? 'Feita por: Nome Configurado'
+                  : (quickSettings.packName || 'Thiago Ibrahim')}
+              </p>
+              <p className="whitespace-pre-line leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+                {quickSettings.replyWithAuthor
+                  ? `Criado por:\n${quickSettings.packName || 'Thiago Ibrahim'}\n${quickSettings.authorName || '@t.ibrhx_'}`
+                  : (quickSettings.authorName || '@t.ibrhx_')}
+              </p>
             </div>
           </div>
 

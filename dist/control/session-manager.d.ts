@@ -8,6 +8,8 @@ export interface MediaSession {
     flow?: 'media_interactive' | 'pack_management' | 'vip_checkout';
     status?: 'active' | 'completed' | 'cancelled' | 'expired';
     mediaType: 'image' | 'video' | 'gif';
+    mediaTypes?: Array<'image' | 'video' | 'gif'>;
+    isMixed?: boolean;
     mimetype: string;
     filePath?: string;
     buffer?: Buffer;
@@ -29,6 +31,13 @@ export declare class SessionManager {
     constructor();
     private startCleanupInterval;
     private pendingBatches;
+    private expectedAlbums;
+    private getChatBatchKey;
+    /**
+     * Registra metadados de álbum nativo do WhatsApp para aguardar todas as mídias
+     * esperadas antes de disparar o menu interativo único.
+     */
+    registerExpectedAlbum(chatId: string, albumMessageId: string, expectedCount: number): void;
     addMediaToBatch(params: {
         chatId: string;
         senderJid: string;
@@ -37,14 +46,17 @@ export declare class SessionManager {
         mimetype: string;
         originalMedia: any;
         rawMessage: any;
+        albumParentId?: string;
     }, onReady: (session: MediaSession, count: number) => Promise<void>, debounceMs?: number): Promise<void>;
-    flushBatch(chatId: string): Promise<void>;
+    flushBatch(chatIdOrKey: string): Promise<void>;
     private normalize;
     createSession(params: {
         chatId: string;
         senderJid: string;
         sourceMessageId: string;
         mediaType: 'image' | 'video' | 'gif';
+        mediaTypes?: Array<'image' | 'video' | 'gif'>;
+        isMixed?: boolean;
         mimetype: string;
         filePath?: string;
         buffer?: Buffer;

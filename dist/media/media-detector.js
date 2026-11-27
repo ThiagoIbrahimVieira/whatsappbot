@@ -1,5 +1,22 @@
 import { getEmbeddedAudioFromStickerMessage } from '../whatsapp/sound-sticker.js';
 /**
+ * Extrai metadados de associação de álbum nativo do WhatsApp (`albumMessage` / `MEDIA_ALBUM`).
+ */
+function extractAlbumParentId(rawMessage, msg) {
+    const assoc = rawMessage?.message?.messageContextInfo?.messageAssociation ||
+        msg?.messageContextInfo?.messageAssociation ||
+        msg?.imageMessage?.contextInfo?.messageAssociation ||
+        msg?.videoMessage?.contextInfo?.messageAssociation;
+    if (!assoc?.parentMessageKey?.id) {
+        return undefined;
+    }
+    const isAlbumAssoc = assoc.associationType === undefined ||
+        assoc.associationType === null ||
+        assoc.associationType === 1 ||
+        assoc.associationType === 'MEDIA_ALBUM';
+    return isAlbumAssoc ? assoc.parentMessageKey.id : undefined;
+}
+/**
  * Desembrulha mensagens aninhadas como ViewOnce, Ephemeral, etc.
  */
 export function unwrapMessage(rawMessage) {
@@ -55,6 +72,18 @@ export function detectMedia(rawMessage) {
     if (!msg) {
         return { type: 'UNKNOWN', isGif: false };
     }
+    // Container de álbum nativo do WhatsApp (anuncia quantas fotos/vídeos virão juntos)
+    if (msg.albumMessage) {
+        const expectedImageCount = Number(msg.albumMessage.expectedImageCount || 0);
+        const expectedVideoCount = Number(msg.albumMessage.expectedVideoCount || 0);
+        const expectedTotal = expectedImageCount + expectedVideoCount;
+        return {
+            type: 'UNKNOWN',
+            isGif: false,
+            albumExpectedCount: expectedTotal > 0 ? expectedTotal : undefined,
+        };
+    }
+    const albumParentId = extractAlbumParentId(rawMessage, msg);
     // Imagem
     if (msg.imageMessage) {
         const im = msg.imageMessage;
@@ -66,6 +95,7 @@ export function detectMedia(rawMessage) {
             text: im.caption || undefined,
             rawMediaMessage: im,
             fileLength: Number(im.fileLength) || undefined,
+            ...(albumParentId ? { albumParentId } : {}),
         };
     }
     // Vídeo ou GIF
@@ -81,6 +111,7 @@ export function detectMedia(rawMessage) {
             rawMediaMessage: vm,
             fileLength: Number(vm.fileLength) || undefined,
             seconds: Number(vm.seconds) || undefined,
+            ...(albumParentId ? { albumParentId } : {}),
         };
     }
     // Figurinha (Sticker)

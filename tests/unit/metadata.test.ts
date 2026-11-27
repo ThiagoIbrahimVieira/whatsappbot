@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import sharp from 'sharp';
 import webpmux from 'node-webpmux';
-import { addExifToWebp, createStickerExif } from '../../src/media/metadata.js';
+import { addExifToWebp, buildStickerExifMetadata, createStickerExif } from '../../src/media/metadata.js';
+import { accessControl } from '../../src/control/access-control.js';
 import { CONSTANTS } from '../../src/config/constants.js';
 
 describe('WebP Metadata & EXIF Container (node-webpmux)', () => {
@@ -162,6 +163,39 @@ describe('WebP Metadata & EXIF Container (node-webpmux)', () => {
       expect(fallbackResult).toBe(validHeaderCorruptBody);
     } finally {
       loadSpy.mockRestore();
+    }
+  });
+
+  it('deve formatar atribuição "Feita por" + "Criado por" quando replyWithAuthor estiver ativo', () => {
+    const exif = buildStickerExifMetadata({
+      creatorName: 'Sonhador',
+      replyWithAuthor: true,
+      configuredPackName: 'MeuBot',
+      configuredAuthorName: '@meubot',
+    });
+
+    expect(exif.packName).toBe('Feita por: Sonhador');
+    expect(exif.authorName).toBe('Criado por:\nMeuBot\n@meubot');
+
+    const disabledExif = buildStickerExifMetadata({
+      creatorName: 'Sonhador',
+      replyWithAuthor: false,
+      configuredPackName: 'MeuBot',
+      configuredAuthorName: '@meubot',
+    });
+
+    expect(disabledExif.packName).toBe('MeuBot');
+    expect(disabledExif.authorName).toBe('@meubot');
+  });
+
+  it('deve localizar o nome configurado do número no AccessControl mesmo com variações de DDI', () => {
+    const phone = '5511977771234';
+    const added = accessControl.addContact('Sonhador', phone);
+    try {
+      expect(accessControl.findContactName(`${phone}@s.whatsapp.net`)).toBe('Sonhador');
+      expect(accessControl.findContactName('11977771234')).toBe('Sonhador');
+    } finally {
+      accessControl.removeContact(added.id);
     }
   });
 });

@@ -25,10 +25,12 @@ export interface ProcessingOptions {
     rotate?: number;
     flip?: boolean;
     mirror?: boolean;
-    crop?: 'square' | 'portrait' | 'auto';
+    crop?: 'square' | 'portrait' | 'auto' | 'contain';
     outline?: boolean | string;
     shadow?: boolean | 'soft' | 'hard';
     preset?: string;
+    packName?: string;
+    authorName?: string;
     withSound?: boolean;
     customAudioPath?: string;
     customAudioMessage?: any;

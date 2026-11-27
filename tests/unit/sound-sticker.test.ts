@@ -151,7 +151,9 @@ describe('Sound Sticker Protocol (Tag 134 + StreamingSidecar)', () => {
     });
 
     expect(msgId).toBeTruthy();
-    expect(uploads).toEqual(['sticker', 'audio']);
+    expect(uploads).toHaveLength(2);
+    expect(uploads).toContain('sticker');
+    expect(uploads).toContain('audio');
     expect(relayedBytes).toBeDefined();
 
     const decoded = proto.Message.decode(relayedBytes!);

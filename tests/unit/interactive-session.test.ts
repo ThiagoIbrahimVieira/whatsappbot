@@ -4,6 +4,7 @@ import { messageRouter } from '../../src/whatsapp/message-router.js';
 import { stickerSender } from '../../src/whatsapp/sticker-sender.js';
 import { botState } from '../../src/control/bot-state.js';
 import { recentMessages } from '../../src/utils/cache.js';
+import { detectMedia } from '../../src/media/media-detector.js';
 
 describe('Interactive Media Flow & Session Manager', () => {
   let sessionMgr: SessionManager;
@@ -249,5 +250,65 @@ describe('Interactive Media Flow & Session Manager', () => {
     expect(queueSpy.mock.calls[0][2].id).toBe('img-1');
     expect(queueSpy.mock.calls[1][2].id).toBe('img-2');
     expect(queueSpy.mock.calls[2][2].id).toBe('img-3');
+  });
+
+  it('deve agrupar álbum de 5 vídeos nativos (albumMessage) em 1 única sessão assim que os 5 chegarem', async () => {
+    const readyFn = vi.fn().mockResolvedValue(undefined);
+    const mgr = new SessionManager();
+    const chatId = '5511966665555@s.whatsapp.net';
+    const albumId = 'album-vid-5';
+
+    // Detecta metadados de álbum e parent association corretamente
+    const detectedAlbum = detectMedia({
+      key: { id: albumId, remoteJid: chatId },
+      message: { albumMessage: { expectedVideoCount: 5, expectedImageCount: 0 } },
+    });
+    expect(detectedAlbum.albumExpectedCount).toBe(5);
+
+    mgr.registerExpectedAlbum(chatId, albumId, 5);
+
+    for (let i = 1; i <= 5; i++) {
+      const vidMsg = {
+        key: { id: `vid-${i}`, remoteJid: chatId },
+        message: {
+          videoMessage: { mimetype: 'video/mp4', seconds: 2 },
+          messageContextInfo: {
+            messageAssociation: {
+              associationType: 1,
+              parentMessageKey: { id: albumId },
+            },
+          },
+        },
+      };
+      const detectedVid = detectMedia(vidMsg);
+      expect(detectedVid.albumParentId).toBe(albumId);
+
+      await mgr.addMediaToBatch(
+        {
+          chatId,
+          senderJid: chatId,
+          sourceMessageId: `vid-${i}`,
+          mediaType: 'video',
+          mimetype: 'video/mp4',
+          originalMedia: { id: `vid-${i}`, mediaType: 'VIDEO', rawMessage: vidMsg },
+          rawMessage: vidMsg,
+          albumParentId: detectedVid.albumParentId,
+        },
+        readyFn,
+        3500
+      );
+
+      if (i < 5) {
+        expect(readyFn).not.toHaveBeenCalled();
+      }
+    }
+
+    // Disparou imediatamente uma única vez quando o 5º vídeo chegou
+    expect(readyFn).toHaveBeenCalledTimes(1);
+    const [session, count] = readyFn.mock.calls[0];
+    expect(count).toBe(5);
+    expect(session.mediaType).toBe('video');
+    expect(session.mediaList).toHaveLength(5);
+    mgr.clear();
   });
 });

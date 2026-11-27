@@ -10,6 +10,10 @@ export declare class MessageRouter {
      */
     private handleInteractiveReply;
     /**
+     * Resolve o nome configurado da pessoa pelo número/JID (Acesso/Whitelist) ou fallback pushName.
+     */
+    private resolveCreatorDisplayName;
+    /**
      * Cria o job e o envia para a fila de processamento em memória.
      */
     private queueMediaProcessing;

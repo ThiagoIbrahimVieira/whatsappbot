@@ -20,54 +20,137 @@ export class SessionManager {
         }
     }
     pendingBatches = new Map();
-    async addMediaToBatch(params, onReady, debounceMs = 1500) {
-        const existing = this.pendingBatches.get(params.chatId);
+    expectedAlbums = new Map();
+    getChatBatchKey(chatId) {
+        return this.normalize(chatId) || chatId;
+    }
+    /**
+     * Registra metadados de álbum nativo do WhatsApp para aguardar todas as mídias
+     * esperadas antes de disparar o menu interativo único.
+     */
+    registerExpectedAlbum(chatId, albumMessageId, expectedCount) {
+        if (!albumMessageId || expectedCount <= 1)
+            return;
+        const chatKey = this.getChatBatchKey(chatId);
+        const now = Date.now();
+        for (const [id, entry] of this.expectedAlbums.entries()) {
+            if (now > entry.expiresAt) {
+                this.expectedAlbums.delete(id);
+            }
+        }
+        this.expectedAlbums.set(albumMessageId, {
+            chatKey,
+            expectedCount,
+            expiresAt: now + 30_000,
+        });
+        const existing = this.pendingBatches.get(chatKey);
+        if (existing) {
+            existing.albumParentId = existing.albumParentId || albumMessageId;
+            existing.expectedCount = Math.max(existing.expectedCount || 0, expectedCount);
+            if (existing.mediaList.length >= existing.expectedCount) {
+                void this.flushBatch(chatId);
+            }
+        }
+    }
+    async addMediaToBatch(params, onReady, debounceMs = 2200) {
+        const chatKey = this.getChatBatchKey(params.chatId);
+        const albumMeta = params.albumParentId ? this.expectedAlbums.get(params.albumParentId) : undefined;
+        const expectedFromAlbum = albumMeta?.expectedCount;
+        const existing = this.pendingBatches.get(chatKey);
         if (existing) {
             if (existing.timer)
                 clearTimeout(existing.timer);
-            existing.mediaList.push(params.originalMedia);
-            existing.rawMessages.push(params.rawMessage);
-            if (debounceMs <= 0) {
-                await this.flushBatch(params.chatId);
+            const alreadyQueued = params.sourceMessageId &&
+                existing.mediaList.some((m) => m?.id === params.sourceMessageId);
+            if (!alreadyQueued) {
+                existing.mediaList.push(params.originalMedia);
+                existing.rawMessages.push(params.rawMessage);
+                existing.mediaTypes.add(params.mediaType);
             }
-            else {
-                existing.timer = setTimeout(() => {
-                    this.flushBatch(params.chatId);
-                }, debounceMs);
+            if (params.albumParentId && !existing.albumParentId) {
+                existing.albumParentId = params.albumParentId;
             }
+            if (expectedFromAlbum) {
+                existing.expectedCount = Math.max(existing.expectedCount || 0, expectedFromAlbum);
+            }
+            // Se o álbum completo já chegou, dispara imediatamente sem esperar o resto do debounce
+            if (debounceMs <= 0 ||
+                (existing.expectedCount && existing.mediaList.length >= existing.expectedCount)) {
+                await this.flushBatch(chatKey);
+                return;
+            }
+            const waitMs = existing.expectedCount ? Math.max(debounceMs, 5500) : debounceMs;
+            existing.timer = setTimeout(() => {
+                void this.flushBatch(chatKey);
+            }, waitMs);
             return;
         }
+        const mediaTypes = new Set([params.mediaType]);
         if (debounceMs <= 0) {
-            this.pendingBatches.set(params.chatId, {
+            this.pendingBatches.set(chatKey, {
+                chatId: params.chatId,
                 timer: null,
+                maxTimer: null,
                 mediaList: [params.originalMedia],
                 rawMessages: [params.rawMessage],
+                mediaTypes,
+                albumParentId: params.albumParentId,
+                expectedCount: expectedFromAlbum,
                 params,
                 onReady,
             });
-            await this.flushBatch(params.chatId);
+            await this.flushBatch(chatKey);
             return;
         }
+        const waitMs = expectedFromAlbum ? Math.max(debounceMs, 5500) : debounceMs;
         const timer = setTimeout(() => {
-            this.flushBatch(params.chatId);
-        }, debounceMs);
-        this.pendingBatches.set(params.chatId, {
+            void this.flushBatch(chatKey);
+        }, waitMs);
+        // Teto máximo para evitar espera infinita caso uma mídia do álbum falhe no upload do usuário
+        const maxTimer = setTimeout(() => {
+            void this.flushBatch(chatKey);
+        }, 20_000);
+        if (maxTimer.unref)
+            maxTimer.unref();
+        this.pendingBatches.set(chatKey, {
+            chatId: params.chatId,
             timer,
+            maxTimer,
             mediaList: [params.originalMedia],
             rawMessages: [params.rawMessage],
+            mediaTypes,
+            albumParentId: params.albumParentId,
+            expectedCount: expectedFromAlbum,
             params,
             onReady,
         });
     }
-    async flushBatch(chatId) {
-        const pending = this.pendingBatches.get(chatId);
+    async flushBatch(chatIdOrKey) {
+        const chatKey = this.getChatBatchKey(chatIdOrKey);
+        const pending = this.pendingBatches.get(chatKey) || this.pendingBatches.get(chatIdOrKey);
         if (!pending)
             return;
         if (pending.timer)
             clearTimeout(pending.timer);
-        this.pendingBatches.delete(chatId);
+        if (pending.maxTimer)
+            clearTimeout(pending.maxTimer);
+        this.pendingBatches.delete(chatKey);
+        this.pendingBatches.delete(pending.chatId);
+        if (pending.albumParentId) {
+            this.expectedAlbums.delete(pending.albumParentId);
+        }
+        const typesList = Array.from(pending.mediaTypes);
+        const resolvedMediaType = pending.mediaTypes.has('video')
+            ? 'video'
+            : pending.mediaTypes.has('gif')
+                ? 'gif'
+                : 'image';
+        const isMixed = typesList.length > 1;
         const session = this.createSession({
             ...pending.params,
+            mediaType: resolvedMediaType,
+            mediaTypes: typesList,
+            isMixed,
             originalMedia: pending.mediaList[0],
             mediaList: pending.mediaList,
             rawMessage: pending.rawMessages[pending.rawMessages.length - 1],
@@ -76,7 +159,7 @@ export class SessionManager {
             await pending.onReady(session, pending.mediaList.length);
         }
         catch (err) {
-            logger.error({ err, chatId }, 'Erro ao disparar menu interativo para lote de mídias');
+            logger.error({ err, chatId: pending.chatId }, 'Erro ao disparar menu interativo para lote de mídias');
         }
     }
     normalize(jid) {
@@ -102,6 +185,8 @@ export class SessionManager {
             senderJid: params.senderJid,
             sourceMessageId: params.sourceMessageId,
             mediaType: params.mediaType,
+            mediaTypes: params.mediaTypes || [params.mediaType],
+            isMixed: Boolean(params.isMixed),
             mimetype: params.mimetype,
             filePath: params.filePath,
             buffer: params.buffer,
@@ -167,10 +252,14 @@ export class SessionManager {
         return session;
     }
     cancelSession(chatId, reason = 'Cancelado pelo usuário') {
-        const pending = this.pendingBatches.get(chatId);
+        const chatKey = this.getChatBatchKey(chatId);
+        const pending = this.pendingBatches.get(chatKey) || this.pendingBatches.get(chatId);
         if (pending) {
             if (pending.timer)
                 clearTimeout(pending.timer);
+            if (pending.maxTimer)
+                clearTimeout(pending.maxTimer);
+            this.pendingBatches.delete(chatKey);
             this.pendingBatches.delete(chatId);
         }
         const session = this.getSession(chatId);
@@ -190,8 +279,16 @@ export class SessionManager {
     }
     async destroySession(session) {
         this.sessions.delete(session.id);
-        if (this.chatToSessionId.get(session.chatId) === session.id) {
-            this.chatToSessionId.delete(session.chatId);
+        const keysToCheck = [
+            session.chatId,
+            this.normalize(session.chatId),
+            session.senderJid,
+            this.normalize(session.senderJid),
+        ];
+        for (const k of keysToCheck) {
+            if (k && this.chatToSessionId.get(k) === session.id) {
+                this.chatToSessionId.delete(k);
+            }
         }
         // Se houver arquivo temporário associado à sessão que não pertença a um job ativo, limpa
         if (session.filePath) {
@@ -223,8 +320,11 @@ export class SessionManager {
         for (const [, pending] of this.pendingBatches.entries()) {
             if (pending.timer)
                 clearTimeout(pending.timer);
+            if (pending.maxTimer)
+                clearTimeout(pending.maxTimer);
         }
         this.pendingBatches.clear();
+        this.expectedAlbums.clear();
         this.sessions.clear();
         this.chatToSessionId.clear();
     }

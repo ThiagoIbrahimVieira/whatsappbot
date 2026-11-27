@@ -125,7 +125,10 @@ export class ImageProcessor {
     if (options.mirror) {
       inputBuffer = await effectsProcessor.mirror(inputBuffer);
     }
-    if (options.crop) {
+    const hasOverlayEffects = Boolean(options.outline || options.shadow || options.memeText);
+    const useDirectCoverCrop = options.crop === 'square' && !hasOverlayEffects;
+
+    if (options.crop && options.crop !== 'contain' && !useDirectCoverCrop) {
       inputBuffer = await effectsProcessor.crop(inputBuffer, options.crop);
     }
     if (options.outline) {
@@ -153,7 +156,8 @@ export class ImageProcessor {
       .resize({
         width: CONSTANTS.STICKER_WIDTH,
         height: CONSTANTS.STICKER_HEIGHT,
-        fit: 'contain',
+        fit: useDirectCoverCrop ? 'cover' : 'contain',
+        position: 'centre',
         background: { r: 0, g: 0, b: 0, alpha: 0 },
         withoutEnlargement: false,
       });
@@ -177,7 +181,7 @@ export class ImageProcessor {
         })
         .toBuffer();
 
-      const stickerWithExif = await addExifToWebp(webpBuffer);
+      const stickerWithExif = await addExifToWebp(webpBuffer, options.packName, options.authorName);
 
       if (stickerWithExif.length <= CONSTANTS.STATIC_STICKER_MAX_BYTES) {
         bestBuffer = stickerWithExif;
@@ -260,7 +264,7 @@ export class ImageProcessor {
     if (options.mirror) {
       filters.push('hflip');
     }
-    if (options.crop === 'square') {
+    if (options.crop === 'square' && (options.memeText || options.outline || options.shadow)) {
       filters.push('crop=min(iw\\,ih):min(iw\\,ih)');
     }
 
@@ -333,10 +337,21 @@ export class ImageProcessor {
       filters.push('pad=iw+8:ih+8:4:4:color=white');
       filters.push('pad=iw+8:ih+8:2:2:color=black@0.35');
       filters.push('pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0');
+    } else if (options.crop === 'square') {
+      // Corte quadrado 1:1 preenchendo os 512x512
+      filters.push(
+        'scale=512:512:force_original_aspect_ratio=increase',
+        'crop=512:512',
+        'setsar=1'
+      );
     } else {
-      // PADRÃO
-      filters.push('scale=512:512:force_original_aspect_ratio=decrease');
-      filters.push('pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0');
+      // PADRÃO / INTEIRO: mantém proporção com padding limpo
+      filters.push(
+        'scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2',
+        'setsar=1',
+        'pad=512:512:2*trunc((512-iw)/4):2*trunc((512-ih)/4):color=0x00000000',
+        'format=yuva420p'
+      );
     }
 
     const filterComplex = filters.join(',');
@@ -385,7 +400,7 @@ export class ImageProcessor {
       }
 
       const generatedBuffer = await fs.readFile(tempOut);
-      const stickerWithExif = await addExifToWebp(generatedBuffer);
+      const stickerWithExif = await addExifToWebp(generatedBuffer, options.packName, options.authorName);
 
       if (stickerWithExif.length <= CONSTANTS.STATIC_STICKER_MAX_BYTES) {
         bestBuffer = stickerWithExif;

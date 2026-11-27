@@ -33,12 +33,28 @@ export const handleCrop = async (ctx) => {
     const target = ctx.message.quotedMessage && ctx.message.quotedMessage.mediaType !== 'UNKNOWN'
         ? ctx.message.quotedMessage
         : ctx.message;
-    if (target.mediaType !== 'IMAGE') {
-        await ctx.reply('❌ O comando */crop* só pode ser aplicado em fotos ou stickers estáticos.');
+    if (!['IMAGE', 'VIDEO', 'GIF'].includes(target.mediaType)) {
+        await ctx.reply('❌ O comando */crop* só pode ser aplicado em fotos, vídeos ou GIFs.');
         return;
     }
     const modeArg = (ctx.command.args[0] || 'square').toLowerCase();
-    const cropMode = modeArg === 'portrait' ? 'portrait' : modeArg === 'auto' ? 'auto' : 'square';
+    const cropMode = modeArg === 'portrait'
+        ? 'portrait'
+        : modeArg === 'auto'
+            ? 'auto'
+            : ['inteiro', 'full', 'contain', 'normal'].includes(modeArg)
+                ? 'contain'
+                : 'square';
     await ctx.processMedia({ crop: cropMode });
+};
+export const handleInteiro = async (ctx) => {
+    const target = ctx.message.quotedMessage && ctx.message.quotedMessage.mediaType !== 'UNKNOWN'
+        ? ctx.message.quotedMessage
+        : ctx.message;
+    if (!['IMAGE', 'VIDEO', 'GIF'].includes(target.mediaType)) {
+        await ctx.reply('❌ O comando */inteiro* só pode ser aplicado em fotos, vídeos ou GIFs.');
+        return;
+    }
+    await ctx.processMedia({ crop: 'contain' });
 };
 //# sourceMappingURL=transforms.js.map

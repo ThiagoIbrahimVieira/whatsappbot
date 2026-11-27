@@ -9,6 +9,8 @@ export interface DetectedMedia {
     fileLength?: number;
     seconds?: number;
     hasEmbeddedSound?: boolean;
+    albumExpectedCount?: number;
+    albumParentId?: string;
 }
 /**
  * Desembrulha mensagens aninhadas como ViewOnce, Ephemeral, etc.

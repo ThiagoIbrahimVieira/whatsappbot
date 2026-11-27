@@ -10,7 +10,7 @@ import { handleGif } from './handlers/gif.js';
 import { handleMeme } from './handlers/meme.js';
 import { handleOutline } from './handlers/outline.js';
 import { handleShadow } from './handlers/shadow.js';
-import { handleRotate, handleFlip, handleMirror, handleCrop } from './handlers/transforms.js';
+import { handleRotate, handleFlip, handleMirror, handleCrop, handleInteiro } from './handlers/transforms.js';
 import { handleTrim, handleFps, handleSpeed, handleSlow } from './handlers/video-tools.js';
 import { handleRandom } from './handlers/random.js';
 import { handlePack } from './handlers/pack.js';
@@ -49,6 +49,8 @@ const commandHandlers: Record<string, CommandHandler> = {
   flip: handleFlip,
   mirror: handleMirror,
   crop: handleCrop,
+  inteiro: handleInteiro,
+  full: handleInteiro,
   trim: handleTrim,
   fps: handleFps,
   speed: handleSpeed,

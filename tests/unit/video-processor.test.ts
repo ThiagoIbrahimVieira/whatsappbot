@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import sharp from 'sharp';
+import webpmux from 'node-webpmux';
 import { runFFmpeg, probeMediaWithFFmpeg } from '../../src/media/ffmpeg.js';
 import { videoProcessor } from '../../src/media/video-processor.js';
 import { createJobDir, removeJobDir } from '../../src/utils/files.js';
@@ -129,5 +130,73 @@ describe('Video Processor (FFmpeg)', () => {
       .catch(() => false);
     expect(exists).toBe(true);
     expect(framePath.endsWith('.png')).toBe(true);
+  });
+
+  it('crop="square" em vídeo 16:9 deve preencher os 512x512 sem faixas transparentes e gravar EXIF dinâmico', async () => {
+    const wideVideoPath = path.join(jobDir, 'wide_video.mp4');
+    await runFFmpeg([
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:size=848x476:duration=1.5:rate=10',
+      '-pix_fmt',
+      'yuv420p',
+      wideVideoPath,
+    ]);
+
+    const result = await videoProcessor.processVideo(wideVideoPath, jobDir, {
+      fps: 8,
+      crop: 'square',
+      packName: 'Feita por: Sonhador',
+      authorName: 'Criado por:\nBot Teste',
+    });
+
+    const rawPixels = await sharp(result.outputBuffer, { page: 0 }).ensureAlpha().raw().toBuffer();
+    // Canto superior esquerdo (0,0) preenchido com imagem (opaco), sem barras letterbox
+    expect(rawPixels[3]).toBe(255);
+
+    const img = new webpmux.Image();
+    await img.load(result.outputBuffer);
+    const exif = img.exif as Buffer;
+    const jsonLen = exif.readUInt32LE(14);
+    const json = JSON.parse(exif.subarray(22, 22 + jsonLen).toString('utf-8'));
+    expect(json['sticker-pack-name']).toBe('Feita por: Sonhador');
+    expect(json['sticker-pack-publisher']).toBe('Criado por:\nBot Teste');
+  });
+
+  it('vídeo com proporção ímpar no modo inteiro (contain) não deve vazar RGB colorido nas bordas transparentes', async () => {
+    const oddVideoPath = path.join(jobDir, 'odd_16_9.mp4');
+    await runFFmpeg([
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=duration=1.2:size=848x476:rate=10',
+      '-pix_fmt',
+      'yuv420p',
+      oddVideoPath,
+    ]);
+
+    const result = await videoProcessor.processVideo(oddVideoPath, jobDir, {
+      fps: 8,
+      crop: 'contain',
+    });
+
+    const { data } = await sharp(result.outputBuffer, { page: 0 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let alphaLeakInPad = 0;
+    let rgbBleedInOuterPad = 0;
+    // Vídeo 848x476 -> 512x288 (ou 286), padding vertical garantido fora de [112..400) e seguramente em y < 104 || y >= 408
+    for (let y = 0; y < 512; y++) {
+      const isStrictPadBand = y < 104 || y >= 408;
+      if (!isStrictPadBand) continue;
+      for (let x = 0; x < 512; x++) {
+        const i = (y * 512 + x) * 4;
+        if (data[i + 3] > 0) alphaLeakInPad++;
+        if (data[i] > 10 || data[i + 1] > 10 || data[i + 2] > 10) rgbBleedInOuterPad++;
+      }
+    }
+    expect(alphaLeakInPad).toBe(0);
+    expect(rgbBleedInOuterPad).toBe(0);
   });
 });

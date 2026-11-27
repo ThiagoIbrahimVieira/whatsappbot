@@ -517,11 +517,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="space-y-4">
               {[
-                { key: 'images' as const,    label: 'Imagens',           sub: 'Converte fotos em stickers WebP.' },
-                { key: 'videos' as const,    label: 'Vídeos',            sub: 'MP4 até 10s → WebP animado.' },
-                { key: 'autoSound' as const, label: 'Figurinhas c/ Som', sub: 'Anexa áudio Ogg/Opus nos vídeos.' },
-                { key: 'gifs' as const,      label: 'GIFs',              sub: 'Loops GIF → WebP animado.' },
-                { key: 'commands' as const,  label: 'Comandos',          sub: 'Gatilhos /som, !s, !sticker.' },
+                { key: 'images' as const,         label: 'Imagens',               sub: 'Converte fotos em stickers WebP.' },
+                { key: 'videos' as const,         label: 'Vídeos',                sub: 'MP4 até 10s → WebP animado.' },
+                { key: 'autoCropSquare' as const, label: 'Corte Quadrado (1:1)',  sub: 'Preenche 512×512 sem faixas.' },
+                { key: 'autoSound' as const,      label: 'Figurinhas c/ Som',     sub: 'Anexa áudio Ogg/Opus nos vídeos.' },
+                { key: 'gifs' as const,           label: 'GIFs',                  sub: 'Loops GIF → WebP animado.' },
+                { key: 'commands' as const,       label: 'Comandos',              sub: 'Gatilhos /som, !s, !inteiro.' },
               ].map(({ key, label, sub }) => (
                 <div key={key} className="flex items-center justify-between gap-3">
                   <div className="min-w-0">

@@ -15,7 +15,7 @@ export declare class EffectsProcessor {
     /**
      * Corte determinístico de proporção (quadrado, retrato ou auto-crop de bordas vazias).
      */
-    crop(imageBuffer: Buffer, mode?: 'square' | 'portrait' | 'auto'): Promise<Buffer>;
+    crop(imageBuffer: Buffer, mode?: 'square' | 'portrait' | 'auto' | 'contain'): Promise<Buffer>;
     /**
      * Cria contorno (outline) de sticker preservando o canal alpha (transparência).
      * Suporta cores (padrão branca '#FFFFFF' ou '#000000').

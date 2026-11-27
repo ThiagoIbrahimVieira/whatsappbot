@@ -91,15 +91,18 @@ export class VideoProcessor {
             for (const attempt of uniqueAttempts) {
                 const { fps, quality } = attempt;
                 const tempOutPath = path.join(outputDir, `anim_${fps}_${quality}.webp`);
-                // Filtro FFmpeg: converte para format=rgba ANTES do pad para que color=black@0
-                // gere pixels verdadeiramente transparentes (alfa = 0) no WebP final
-                const filterList = [
-                    `fps=${fps}`,
-                ];
+                const filterList = [`fps=${fps}`];
                 if (speedFactor !== 1.0) {
                     filterList.push(`setpts=PTS/${speedFactor}`);
                 }
-                filterList.push(`scale=512:512:force_original_aspect_ratio=decrease`, `format=rgba`, `pad=512:512:(512-iw)/2:(512-ih)/2:color=black@0`);
+                if (options.crop === 'square') {
+                    // Corte quadrado 1:1 preenchendo os 512x512 sem faixas transparentes
+                    filterList.push('scale=512:512:force_original_aspect_ratio=increase', 'crop=512:512', 'setsar=1');
+                }
+                else {
+                    // Modo inteiro: dimensões pares + offset par (2*trunc) e yuva420p para manter bordas transparentes limpas
+                    filterList.push('scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2', 'setsar=1', 'format=rgba', 'pad=512:512:2*trunc((512-iw)/4):2*trunc((512-ih)/4):color=0x00000000', 'format=yuva420p');
+                }
                 const filterComplex = filterList.join(',');
                 const args = [
                     '-y',
@@ -130,7 +133,7 @@ export class VideoProcessor {
                 ];
                 await runFFmpeg(args);
                 const generatedBuffer = await fs.readFile(tempOutPath);
-                const bufferWithExif = await addExifToWebp(generatedBuffer);
+                const bufferWithExif = await addExifToWebp(generatedBuffer, options.packName, options.authorName);
                 // Se estiver dentro do limite oficial do WhatsApp (500 KB)
                 if (bufferWithExif.length <= CONSTANTS.ANIMATED_STICKER_MAX_BYTES) {
                     bestBuffer = bufferWithExif;

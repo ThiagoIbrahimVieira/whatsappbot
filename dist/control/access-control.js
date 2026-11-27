@@ -22,6 +22,19 @@ export class AccessControlManager {
     cleanPhone(phone) {
         return (phone || '').replace(/\D/g, '');
     }
+    phonesMatch(aRaw, bRaw) {
+        const a = this.cleanPhone(aRaw);
+        const b = this.cleanPhone(bRaw);
+        if (!a || !b)
+            return false;
+        if (a === b)
+            return true;
+        const minLen = Math.min(a.length, b.length);
+        if (minLen >= 8 && (a.endsWith(b) || b.endsWith(a)))
+            return true;
+        // Compara sufixo de 8 dígitos para lidar com variação do 9º dígito brasileiro (55 DDD 9XXXX-XXXX vs XXXX-XXXX)
+        return a.length >= 10 && b.length >= 10 && a.slice(-8) === b.slice(-8) && a.slice(0, 4) === b.slice(0, 4);
+    }
     loadFromDisk() {
         try {
             if (fs.existsSync(WHITELIST_FILE)) {
@@ -108,25 +121,32 @@ export class AccessControlManager {
         return removed;
     }
     incrementConverted(phone) {
-        const clean = this.cleanPhone(phone);
-        const contact = this.contacts.find((c) => this.cleanPhone(c.phone) === clean);
+        const contact = this.findContact(phone);
         if (contact) {
             contact.totalConverted = (contact.totalConverted || 0) + 1;
             this.saveToDisk();
         }
     }
+    findContact(chatOrPhone, senderJid) {
+        const candidates = [chatOrPhone, senderJid]
+            .filter((v) => Boolean(v))
+            .map((v) => v.split(':')[0].split('@')[0]);
+        return this.contacts.find((c) => {
+            const cPhone = this.cleanPhone(c.phone);
+            if (!cPhone)
+                return false;
+            return candidates.some((cand) => this.phonesMatch(cand, cPhone));
+        });
+    }
+    findContactName(chatOrPhone, senderJid) {
+        const contact = this.findContact(chatOrPhone, senderJid);
+        const name = contact?.name?.trim();
+        return name || undefined;
+    }
     isVip(chatId, senderJid, isSelfChat) {
         if (isSelfChat)
             return true;
-        const cleanChat = this.cleanPhone(chatId.split('@')[0]);
-        const cleanSender = this.cleanPhone(senderJid.split('@')[0]);
-        return this.contacts.some((c) => {
-            const cPhone = this.cleanPhone(c.phone);
-            return (cleanChat.endsWith(cPhone) ||
-                cPhone.endsWith(cleanChat) ||
-                cleanSender.endsWith(cPhone) ||
-                cPhone.endsWith(cleanSender));
-        });
+        return Boolean(this.findContact(chatId, senderJid));
     }
     /**
      * Avalia se uma mensagem é permitida com base nas regras de acesso.

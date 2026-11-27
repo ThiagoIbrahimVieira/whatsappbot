@@ -31,6 +31,7 @@ import { historyStore } from '../storage/history-store.js';
 import { statisticsManager } from '../control/statistics-manager.js';
 import { dailyLimitStore } from '../control/daily-limit-store.js';
 import { applyPresetToOptions } from '../media/presets.js';
+import { buildStickerExifMetadata } from '../media/metadata.js';
 import { systemMonitor } from '../control/system-monitor.js';
 import {
   sendInteractiveMessage,
@@ -62,24 +63,34 @@ function queuePackSuggestion(
   sock: WASocket,
   chatId: string,
   userPhone: string,
-  stickerId?: string
+  stickerIdOrIds?: string | string[],
+  immediateDelayMs?: number
 ) {
+  const incomingIds = Array.isArray(stickerIdOrIds)
+    ? stickerIdOrIds
+    : stickerIdOrIds
+    ? [stickerIdOrIds]
+    : [];
+
   const existing = pendingPackSuggestions.get(chatId);
   if (existing) {
     clearTimeout(existing.timer);
-    if (stickerId && !existing.stickerIds.includes(stickerId)) {
-      existing.stickerIds.push(stickerId);
+    for (const id of incomingIds) {
+      if (id && !existing.stickerIds.includes(id)) {
+        existing.stickerIds.push(id);
+      }
     }
   } else {
     pendingPackSuggestions.set(chatId, {
       chatId,
       userPhone,
-      stickerIds: stickerId ? [stickerId] : [],
+      stickerIds: incomingIds.filter(Boolean),
       timer: null as any,
     });
   }
 
   const current = pendingPackSuggestions.get(chatId)!;
+  const delayMs = immediateDelayMs !== undefined ? immediateDelayMs : 2500;
   current.timer = setTimeout(async () => {
     pendingPackSuggestions.delete(chatId);
     const count = current.stickerIds.length;
@@ -120,7 +131,7 @@ function queuePackSuggestion(
     } catch (pollErr: any) {
       logger.warn({ pollErr: pollErr?.message }, 'Falha ao enviar enquete de pack debounced pós-sticker');
     }
-  }, 2500);
+  }, delayMs);
 }
 
 export class MessageRouter {
@@ -213,6 +224,7 @@ export class MessageRouter {
         rawText.includes('CHAVE PIX') ||
         rawText.includes('CÓDIGO PIX') ||
         rawText.includes('Recebi sua mídia') ||
+        rawText.includes('Recebi suas ') ||
         rawText.includes('VOCÊ É UM ASSINANTE VIP') ||
         rawText.includes('PLANOS VIP') ||
         rawText.includes('Continue criando agora');
@@ -380,6 +392,16 @@ export class MessageRouter {
     }
 
     const currentSettings = botState.getSettings();
+
+    // Container de álbum nativo do WhatsApp: registra total esperado para disparar 1 única enquete ao chegar todas as mídias
+    if (detected.albumExpectedCount && detected.albumExpectedCount > 0) {
+      sessionManager.registerExpectedAlbum(chatId, messageId, detected.albumExpectedCount);
+      logger.debug(
+        { chatId, messageId, expectedCount: detected.albumExpectedCount },
+        'Container de álbum detectado; aguardando mídias do lote'
+      );
+      return;
+    }
 
     // =========================================================================
     // REGRA 6.3: COMANDOS EXPLÍCITOS (/help, /sticker, /meme, etc.)
@@ -713,7 +735,12 @@ export class MessageRouter {
     // REGRA 7: PROCESSAMENTO DE MÍDIA (INTERATIVO VS AUTOMÁTICO)
     // =========================================================================
     if (currentSettings.processingMode === 'interactive') {
-      const debounceMs = process.env.NODE_ENV === 'test' ? 0 : 800;
+      const debounceMs =
+        process.env.NODE_ENV === 'test'
+          ? 0
+          : detected.type === 'VIDEO'
+          ? 3500
+          : 2200;
 
       await sessionManager.addMediaToBatch(
         {
@@ -727,6 +754,7 @@ export class MessageRouter {
             'image/jpeg',
           originalMedia: extracted,
           rawMessage,
+          ...(detected.albumParentId ? { albumParentId: detected.albumParentId } : {}),
         },
         async (session, count) => {
           const isBatch = count > 1;
@@ -735,21 +763,31 @@ export class MessageRouter {
             : '📸 *Recebi sua mídia!*\nComo você quer transformá-la?';
 
           logger.info(
-            { chatId, sessionId: session.id, count },
+            { chatId, sessionId: session.id, count, isMixed: session.isMixed },
             '📱 Menu interativo contextual enviado para lote de mídia'
           );
 
           await stickerSender.sendText(sock, chatId, contextMsg, session.rawMessage || rawMessage);
 
+          const firstMediaQuoted = session.mediaList?.[0]?.quotedMessage || extracted.quotedMessage;
           const quotedAudioTarget =
-            extracted.quotedMessage &&
-            (extracted.quotedMessage.mediaType === 'AUDIO' || extracted.quotedMessage.mediaType === 'STICKER')
-              ? resolveAudioDownloadTarget(extracted.quotedMessage)
+            firstMediaQuoted &&
+            (firstMediaQuoted.mediaType === 'AUDIO' || firstMediaQuoted.mediaType === 'STICKER')
+              ? resolveAudioDownloadTarget(firstMediaQuoted)
               : null;
 
           const pollTitle = isBatch ? `🎨 Opções para ${count} mídias:` : '🎨 Escolha o formato desejado:';
           const pollOptions: SemanticPollOption[] =
-            session.mediaType === 'image'
+            session.isMixed
+              ? [
+                  { id: 'media_sound', title: '🔊 Figurinhas (vídeos c/ som)' },
+                  { id: 'media_normal', title: '🖼️ Figurinhas (sem som)' },
+                  { id: 'media_contain', title: '🔲 Sem corte (inteira)' },
+                  { id: 'media_static', title: '📷 Todas estáticas' },
+                  { id: 'media_meme', title: '😂 Meme (Com texto)' },
+                  { id: 'cancel', title: '❌ Cancelar' },
+                ]
+              : session.mediaType === 'image'
               ? [
                   ...(quotedAudioTarget
                     ? [{ id: 'media_sound', title: '🔊 Figurinha com som (áudio)' }]
@@ -758,6 +796,7 @@ export class MessageRouter {
                   { id: 'media_meme', title: '😂 Meme (Adicionar texto)' },
                   { id: 'media_outline', title: '⬜ Borda Branca' },
                   { id: 'media_shadow', title: '💡 Efeito Sombra' },
+                  { id: 'media_contain', title: '🔲 Sem corte (inteira)' },
                   { id: 'media_static', title: '📷 Imagem estática' },
                   { id: 'cancel', title: '❌ Cancelar' },
                 ]
@@ -765,12 +804,14 @@ export class MessageRouter {
               ? [
                   { id: 'media_sound', title: '🔊 Figurinha com som' },
                   { id: 'media_animated', title: '🎞️ Figurinha sem som' },
+                  { id: 'media_contain', title: '🔲 Sem corte (inteira)' },
                   { id: 'media_static', title: '📷 Imagem estática' },
                   { id: 'media_meme', title: '😂 Meme (Com texto)' },
                   { id: 'cancel', title: '❌ Cancelar' },
                 ]
               : [
                   { id: 'media_animated', title: '🎞️ Figurinha animada' },
+                  { id: 'media_contain', title: '🔲 Sem corte (inteira)' },
                   { id: 'media_static', title: '📷 Imagem estática' },
                   { id: 'media_meme', title: '😂 Meme (Com texto)' },
                   { id: 'cancel', title: '❌ Cancelar' },
@@ -843,12 +884,50 @@ export class MessageRouter {
     // Helper para processar todas as mídias do lote com uma opção
     const processBatch = async (options: ProcessingOptions = {}) => {
       sessionManager.completeSession(session.id);
-      const promises = mediaList.map((media) =>
-        this.queueMediaProcessing(sock, extracted, media, options).catch((err) => {
+      const generatedStickerIds: string[] = [];
+
+      const promises = mediaList.map(async (media) => {
+        try {
+          // Preserva o autor/remetente real de cada item do lote
+          const itemSource: ExtractedMessage =
+            (media.rawMessage as any)?.pushName || media.senderJid ? media : extracted;
+
+          const itemOptions: ProcessingOptions = { ...options };
+          if (itemOptions.explicitSoundRequest) {
+            const hasAudioQuote = Boolean(itemOptions.customAudioMessage);
+            itemOptions.explicitSoundRequest = media.mediaType === 'VIDEO' || hasAudioQuote;
+            if (media.mediaType !== 'VIDEO' && !hasAudioQuote) {
+              delete itemOptions.withSound;
+            }
+          }
+
+          const createdTempId = await this.queueMediaProcessing(
+            sock,
+            itemSource,
+            media,
+            itemOptions,
+            isBatch ? { deferPackSuggestion: true } : undefined
+          );
+          if (typeof createdTempId === 'string' && createdTempId) {
+            generatedStickerIds.push(createdTempId);
+          }
+        } catch (err) {
           logger.error({ err, mediaId: media.id }, 'Erro ao processar item do lote');
-        })
-      );
+        }
+      });
+
       await Promise.all(promises);
+
+      if (isBatch && generatedStickerIds.length > 0) {
+        const batchUserPhone = (
+          mediaList[0]?.senderJid ||
+          extracted.senderJid ||
+          chatId
+        )
+          .split(':')[0]
+          .split('@')[0];
+        queuePackSuggestion(sock, chatId, batchUserPhone, generatedStickerIds, 300);
+      }
     };
 
     // Etapa 1: Escolha da Ação Principal
@@ -931,6 +1010,15 @@ export class MessageRouter {
           return true;
         }
 
+        if (choice === 'media_contain' || isChoice('inteira', 'inteiro', 'sem corte', 'nao cortar', 'não cortar')) {
+          const msg = isBatch
+            ? `⏳ Criando ${count} figurinhas inteiras (sem corte)...`
+            : '⏳ Criando figurinha inteira (sem corte)...';
+          await stickerSender.sendText(sock, chatId, msg, rawMessage);
+          await processBatch({ crop: 'contain' });
+          return true;
+        }
+
         if (choice === 'media_static' || isChoice('5', 'estatica', 'estática', 'foto', 'fotos', 'imagem', 'imagens')) {
           const msg = isBatch
             ? `⏳ Gerando ${count} imagens estáticas...`
@@ -940,7 +1028,7 @@ export class MessageRouter {
           return true;
         }
       } else {
-        // GIF ou VÍDEO
+        // GIF, VÍDEO ou LOTE MISTO
         if (choice === 'media_sound' || isChoice('som', 'com som', 'áudio', 'audio')) {
           const msg = isBatch
             ? `⏳ Gerando ${count} figurinhas animadas com som...`
@@ -950,12 +1038,21 @@ export class MessageRouter {
           return true;
         }
 
-        if (choice === 'media_animated' || isChoice('1', 'animada', 'sem som', 'animadas', 'figurinha', 'sticker')) {
+        if (choice === 'media_animated' || choice === 'media_normal' || isChoice('1', 'animada', 'sem som', 'animadas', 'figurinha', 'sticker')) {
           const msg = isBatch
-            ? `⏳ Gerando ${count} figurinhas animadas...`
+            ? `⏳ Gerando ${count} figurinhas...`
             : '⏳ Gerando figurinha animada...';
           await stickerSender.sendText(sock, chatId, msg, rawMessage);
           await processBatch();
+          return true;
+        }
+
+        if (choice === 'media_contain' || isChoice('inteira', 'inteiro', 'sem corte', 'nao cortar', 'não cortar')) {
+          const msg = isBatch
+            ? `⏳ Criando ${count} figurinhas inteiras (sem corte)...`
+            : '⏳ Criando figurinha inteira (sem corte)...';
+          await stickerSender.sendText(sock, chatId, msg, rawMessage);
+          await processBatch({ crop: 'contain' });
           return true;
         }
 
@@ -1035,14 +1132,55 @@ export class MessageRouter {
   }
 
   /**
+   * Resolve o nome configurado da pessoa pelo número/JID (Acesso/Whitelist) ou fallback pushName.
+   */
+  private async resolveCreatorDisplayName(
+    sock: WASocket,
+    sourceMessage: ExtractedMessage,
+    senderPhone: string,
+    pushName?: string,
+    fallbackOwnerName?: string
+  ): Promise<string | undefined> {
+    let resolvedName = accessControl.findContactName(sourceMessage.chatId, sourceMessage.senderJid);
+    if (!resolvedName && senderPhone) {
+      resolvedName = accessControl.findContactName(senderPhone);
+    }
+
+    // Caso o chat esteja identificado por @lid, resolve para o número real (PN) para encontrar o contato configurado
+    if (!resolvedName && (sourceMessage.chatId?.endsWith('@lid') || sourceMessage.senderJid?.endsWith('@lid'))) {
+      const lidJid = sourceMessage.senderJid?.endsWith('@lid') ? sourceMessage.senderJid : sourceMessage.chatId;
+      try {
+        const mappedPn = await (sock as any).signalRepository?.lidMapping?.getPNForLID?.(lidJid);
+        if (mappedPn) {
+          resolvedName = accessControl.findContactName(mappedPn);
+        }
+      } catch {}
+    }
+
+    if (resolvedName) return resolvedName;
+
+    const cleanPush = (pushName || '').trim();
+    if (cleanPush && cleanPush !== 'Desconhecido' && cleanPush !== 'Usuário') {
+      return cleanPush;
+    }
+
+    if (sourceMessage.fromMe && fallbackOwnerName?.trim()) {
+      return fallbackOwnerName.trim();
+    }
+
+    return undefined;
+  }
+
+  /**
    * Cria o job e o envia para a fila de processamento em memória.
    */
   private async queueMediaProcessing(
     sock: WASocket,
     sourceMessage: ExtractedMessage,
     mediaTarget: ExtractedMessage,
-    options: ProcessingOptions = {}
-  ): Promise<void> {
+    options: ProcessingOptions = {},
+    internal?: { deferPackSuggestion?: boolean }
+  ): Promise<string | undefined> {
     const jobId = generateJobId();
 
     const job: Job = {
@@ -1057,9 +1195,28 @@ export class MessageRouter {
     const senderPhone = (sourceMessage.senderJid || sourceMessage.chatId).split(':')[0].split('@')[0];
     const senderName = (sourceMessage.rawMessage as any)?.pushName || 'Desconhecido';
 
-    // FASE I: Aplica preset de qualidade configurado
+    // FASE I: Aplica preset de qualidade + corte 1:1 padrão (autoCropSquare) + EXIF de atribuição
     const currentSettings = botState.getSettings();
-    const finalOptions = applyPresetToOptions(currentSettings.qualityPreset, options);
+    const presetOptions = applyPresetToOptions(currentSettings.qualityPreset, options);
+    const creatorName = await this.resolveCreatorDisplayName(
+      sock,
+      sourceMessage,
+      senderPhone,
+      (sourceMessage.rawMessage as any)?.pushName,
+      currentSettings.packName
+    );
+    const resolvedExif = buildStickerExifMetadata({
+      creatorName,
+      replyWithAuthor: currentSettings.replyWithAuthor,
+      configuredPackName: currentSettings.packName,
+      configuredAuthorName: currentSettings.authorName,
+    });
+    const finalOptions: ProcessingOptions = {
+      ...presetOptions,
+      crop: presetOptions.crop ?? (currentSettings.autoCropSquare ? 'square' : 'contain'),
+      packName: presetOptions.packName ?? resolvedExif.packName,
+      authorName: presetOptions.authorName ?? resolvedExif.authorName,
+    };
 
     const isVipUser = accessControl.isVip(sourceMessage.chatId, sourceMessage.senderJid, sourceMessage.fromMe);
     let hasReservedSlot = false;
@@ -1101,6 +1258,8 @@ export class MessageRouter {
       mediaType: mediaTarget.mediaType,
       preset: currentSettings.qualityPreset,
     });
+
+    let createdTempStickerId: string | undefined;
 
     try {
       await jobQueue.enqueue(job, async (activeJob) => {
@@ -1236,6 +1395,7 @@ export class MessageRouter {
 
           // ARMAZENAMENTO VOLÁTIL: Retém o buffer em memória até a resposta da enquete do usuário
           const tempStickerId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+          createdTempStickerId = tempStickerId;
           pendingStickersStore.set(tempStickerId, {
             buffer: result.outputBuffer,
             metadata: {
@@ -1247,8 +1407,10 @@ export class MessageRouter {
             createdAt: Date.now(),
           });
 
-          // Envia Enquete Interativa de 1 Toque com debounce (aguarda todas as figurinhas enviadas juntas)
-          queuePackSuggestion(sock, sourceMessage.chatId, senderPhone, tempStickerId);
+          // Envia Enquete Interativa de 1 Toque (lotes agrupam tudo ao fim do Promise.all)
+          if (!internal?.deferPackSuggestion) {
+            queuePackSuggestion(sock, sourceMessage.chatId, senderPhone, tempStickerId);
+          }
 
           return result;
         } finally {
@@ -1302,6 +1464,8 @@ export class MessageRouter {
         });
       }
     }
+
+    return createdTempStickerId;
   }
 
   /**

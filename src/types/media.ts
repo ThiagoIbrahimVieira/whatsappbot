@@ -36,10 +36,13 @@ export interface ProcessingOptions {
   rotate?: number;
   flip?: boolean;
   mirror?: boolean;
-  crop?: 'square' | 'portrait' | 'auto';
+  crop?: 'square' | 'portrait' | 'auto' | 'contain';
   outline?: boolean | string;
   shadow?: boolean | 'soft' | 'hard';
   preset?: string;
+  // Metadados EXIF dinâmicos da figurinha
+  packName?: string;
+  authorName?: string;
   // Suporte a Figurinhas com Som (Audio Stickers)
   withSound?: boolean;
   customAudioPath?: string;

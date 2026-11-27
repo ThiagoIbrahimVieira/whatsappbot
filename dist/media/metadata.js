@@ -3,6 +3,26 @@ import { CONSTANTS } from '../config/constants.js';
 import { config } from '../config/config.js';
 import { logger } from '../utils/logger.js';
 /**
+ * Monta os metadados EXIF finais (Feita por + Criado por) respeitando
+ * o nome configurado para o número e os créditos configurados do bot.
+ */
+export function buildStickerExifMetadata(params) {
+    const basePackName = (params.configuredPackName || '').trim() || CONSTANTS.STICKER_PACK_NAME;
+    const baseAuthorName = (params.configuredAuthorName || '').trim() || CONSTANTS.STICKER_PACK_AUTHOR;
+    const cleanCreator = (params.creatorName || '').trim();
+    if (params.replyWithAuthor && cleanCreator) {
+        const botCredits = [basePackName, baseAuthorName].filter(Boolean).join('\n');
+        return {
+            packName: `Feita por: ${cleanCreator}`,
+            authorName: `Criado por:\n${botCredits}`,
+        };
+    }
+    return {
+        packName: basePackName,
+        authorName: baseAuthorName,
+    };
+}
+/**
  * Cria o chunk EXIF para figurinhas do WhatsApp contendo o nome do pacote e autor.
  */
 export function createStickerExif(packName = config.STICKER_PACK_NAME || CONSTANTS.STICKER_PACK_NAME, author = config.STICKER_PACK_AUTHOR || CONSTANTS.STICKER_PACK_AUTHOR) {
